@@ -16,17 +16,23 @@
 
 ## 统一技术栈
 
-| 用途 | 小组选择 | 在项目中的用法 |
+| 层次 | 开源选型 | 许可证／说明 |
 | --- | --- | --- |
-| 开发工具 | IntelliJ IDEA Community Edition、VSCodium、DBeaver Community | 分别用于 Java 后端、Vue 前端和数据库开发。 |
-| 后端与构建 | Eclipse Temurin 17、Spring Boot 3.5.x、Apache Maven | 全员使用 JDK 17。具体 Spring Boot 补丁版本在 `pom.xml` 中统一。 |
-| 数据库与持久层 | MySQL Community Server 8.4 LTS、MyBatis + XML Mapper | Java Mapper 接口声明数据操作，XML 编写 SQL，DBeaver 用于核对数据和执行计划。 |
-| 前端与构建 | Node.js 24 LTS、Vue 3、Vite | 使用 Vue 单文件组件开发页面，由 Vite 构建静态资源。 |
-| UI 与图表 | Element Plus、Apache ECharts | 表单、表格与分页用 Element Plus，设备状态和收入统计用 ECharts。 |
-| 路由与请求 | Vue Router、Axios | 管理页面路由，通过统一的 Axios 实例调用后端。 |
-| 登录与权限 | Spring Security、Session、RBAC | 后端维护登录会话，按角色及数据归属检查访问权限。 |
-| 校验与测试 | Hibernate Validator、JUnit 5、Spring Boot Test | 校验请求字段，测试持久层、业务事务和接口。 |
-| 版本管理 | Git、GitHub 小组仓库 | 提交代码、SQL 和设计文档，保留个人贡献记录。 |
+| 后端 IDE | IntelliJ IDEA Community Edition | Apache-2.0；不要使用 Ultimate |
+| 前端 IDE | VSCodium | MIT；严格开源的 VS Code 发行版 |
+| 数据库工具 | DBeaver Community | Apache-2.0；替代 IDEA Ultimate 数据库工具或 Navicat |
+| JDK | Eclipse Temurin 17 | OpenJDK，GPLv2 + Classpath Exception |
+| 后端框架 | Spring Boot 3.5.x | Apache-2.0，保持不变 |
+| 构建工具 | Apache Maven | Apache-2.0，保持不变 |
+| 数据访问 | MyBatis + XML Mapper | Apache-2.0，保持不变 |
+| 数据库 | MySQL Community Server 8.4 LTS | GPLv2；不要使用 MySQL Enterprise |
+| 前端 | Node.js 24 LTS + Vue 3 + Vite | 开源，保持不变 |
+| UI 与图表 | Element Plus + ECharts | MIT / Apache-2.0，保持不变 |
+| 路由与请求 | Vue Router + Axios | MIT，保持不变 |
+| 登录权限 | Spring Security + Session + RBAC | Apache-2.0，保持不变 |
+| 参数校验 | Hibernate Validator | 开源，保持不变 |
+| 测试 | JUnit 5 + Spring Boot Test | 开源，保持不变 |
+| 版本管理 | Git | GPLv2；本地 Git 足够完成版本记录 |
 
 ## 五个模块怎样联调
 
