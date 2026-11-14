@@ -61,7 +61,7 @@
 
 **一个 Git 仓库、一个 Vue 前端、一个 Spring Boot 后端、一个 MySQL 数据库。** A–E 是同一应用内的五个业务模块，共用登录会话和数据库事务。浏览器通过 Axios 请求 `/api`，后端按 `Controller → Service → Mapper → MySQL` 处理；Controller 返回 DTO，Vue 负责展示。开发时由 Vite 代理接口，演示打包时可将前端构建产物放入 Spring Boot 的静态资源目录，由同一个 JAR 提供页面和接口。
 
-以下是团队采用的目录设计，路径随首批工程和功能提交建立。模块目录名在各层统一使用 `assets`、`billing`、`monitoring`、`membership`、`settlement`。
+工程骨架已包含前后端入口、健康检查和模块目录。业务表、登录和各模块页面随对应功能提交建立。模块目录名在各层统一使用 `assets`、`billing`、`monitoring`、`membership`、`settlement`。
 
 | 位置 | 目录与内容 | 谁维护 |
 | --- | --- | --- |
@@ -76,12 +76,32 @@
 
 **并行开发的第一步。** 组长协调首个骨架 PR，统一 Maven 配置、后端入口、Vue 构建文件、开发代理及示例数据库配置。与此同时，A 给出场站、桩和枪的 ID，D 给出测试用户和车辆，B 给出订单与金额样例。C、E 可用这组数据先写查询和页面。骨架合并后，各分支同步 `main`，再用真实接口替换样例。
 
-**首次启动的约定**
+### 首次启动与验收（Windows CMD）
 
-1. 用 `java -version`、`mvn -v`、`node -v` 核对工具版本，特别确认 Maven 使用 JDK 17。后端依赖版本写入 `backend/pom.xml`，前端提交 `package.json` 和 `package-lock.json`。
-2. 在本地 MySQL 8.4 创建开发库 `ev_charging`。A 提供初始化脚本后，在仓库根目录运行 `mysql -u 用户名 -p ev_charging`（替换成本机用户名），在 MySQL 提示符执行 `SOURCE database/init.sql`。脚本按外键依赖顺序建表、建立视图等对象并导入测试数据。数据库结构有变化时，作者同步提供已有开发库的更新步骤。
-3. 后端约定从环境变量 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD` 读取连接信息，本地 URL 示例为 `jdbc:mysql://localhost:3306/ev_charging`。从仓库根目录执行 `mvn -f backend/pom.xml spring-boot:run`，后端开发端口约定为 `8080`。
-4. 另开一个终端，从仓库根目录依次执行 `cd frontend`、`npm ci`、`npm run dev`。打开 Vite 打印的本地地址。前端统一请求相对路径 `/api`，由 Vite 开发代理转发到后端。真实凭据留在本机。
+在仓库根目录打开两个终端。运行 `java -version`、`mvn -v`、`node -v`，确认 Maven 使用 JDK 17、Node 为 24。骨架固定 Spring Boot 3.5.16、MyBatis Starter 3.0.5；前端用 `package-lock.json` 锁定版本。
+
+1. **初始化本地数据库。** 启动本机 MySQL 8.4，用有建库权限的账号登录。在仓库根目录运行 `mysql -u root -p`，进入 MySQL 提示符后执行 `SOURCE database/init.sql`。此脚本可重复运行，当前只创建并选中 `ev_charging`。为应用准备一个能访问该库的本地账号；表结构和测试数据随 A–E 的提交补齐。
+2. **启动后端。** 在第一个 CMD 设置本机连接信息，替换示例中的用户名和密码后再执行。环境变量仅在当前窗口生效。
+
+   ```cmd
+   set "SPRING_DATASOURCE_URL=jdbc:mysql://localhost:3306/ev_charging"
+   set "SPRING_DATASOURCE_USERNAME=你的本机数据库用户名"
+   set "SPRING_DATASOURCE_PASSWORD=你的本机数据库密码"
+   mvn -f backend/pom.xml spring-boot:run
+   ```
+
+3. **启动前端。** 在第二个 CMD 从仓库根目录执行：
+
+   ```cmd
+   cd frontend
+   npm ci
+   npm run dev
+   ```
+
+4. **检查整条链路。** 打开 http://localhost:5173/ 并点击“检查连接”。页面经 Axios 和 Vite 代理访问 `GET /api/health`，MyBatis 通过连接池在配置的数据库执行 `SELECT 1`。显示“后端已响应，数据库查询成功”即完成联调；若收到 HTTP 503，检查 MySQL 服务、库名、账号与密码。从浏览器直接打开 http://localhost:8080/api/health 可单独验证后端。
+5. **提交前自测。** 根目录执行 `mvn -f backend/pom.xml test`。骨架集成测试通过测试专用 H2 验证 Spring Security、接口和 MyBatis XML 映射；真实 MySQL 的版本、事务及 SQL 兼容性仍以第 4 步和各模块的 MySQL 测试为准。在 `frontend/` 执行 `npm run build` 验证生产构建。
+
+只有首页静态资源与联调检查开放匿名读取。业务接口由 Spring Security 保护，D 模块接入登录和角色权限后再开放相应业务。各模块将自己的路由写为 `frontend/src/router/modules/<模块>.js`，默认导出 Vue Router 路由数组，公共路由入口会自动加载。
 
 ## 统一技术栈
 
