@@ -57,17 +57,24 @@
 
 提交信息格式为 `类型(模块): 完成了什么`。例如 `feat(billing): 保存峰谷分段费用`、`test(billing): 验证并发占枪`。用自己的 Git 身份提交，保留每位组员的工作记录。
 
-## 工程目录与本地运行
+## 工程框架与目录
 
-下表是工程骨架的落盘约定。仓库起步时只有 README 和 Git 忽略规则；由各负责人随第一项实现建立对应目录。下文的启动命令在构建文件、启动类和数据库脚本合并后使用。
+**一个 Git 仓库、一个 Vue 前端、一个 Spring Boot 后端、一个 MySQL 数据库。** A–E 是同一应用内的五个业务模块，共用登录会话和数据库事务。浏览器通过 Axios 请求 `/api`，后端按 `Controller → Service → Mapper → MySQL` 处理；Controller 返回 DTO，Vue 负责展示。开发时由 Vite 代理接口，演示打包时可将前端构建产物放入 Spring Boot 的静态资源目录，由同一个 JAR 提供页面和接口。
 
-| 路径 | 放什么 |
-| --- | --- |
-| `backend/pom.xml`、`backend/src/main/java/` | 共用一个 Spring Boot 工程，在同一基础包下按上表的模块目录名建包，各模块放 Controller、Service、Mapper 和 DTO。 |
-| `backend/src/main/resources/mapper/<模块>/`、`backend/src/test/java/` | 按模块保存 MyBatis XML，测试包与业务包对应。 |
-| `frontend/src/views/<模块>/`、`frontend/src/api/<模块>.js` | 各模块的 Vue 页面与 Axios 调用。D 维护公共布局、登录和路由入口，其他模块提交自己的路由。 |
-| `database/schema/`、`database/seed/`、`database/queries/` | 各模块按目录名命名 SQL 文件，例如 `schema/billing.sql`。分别存放建表及数据库对象、测试数据、查询与执行计划说明。A 维护统一执行入口 `database/init.sql`。 |
-| `docs/<模块>/` | 数据字典、局部 E-R 图、接口样例、测试记录和报告素材。公共设计和全局 UML 放在 `docs/shared/`。 |
+以下是团队采用的目录设计，路径随首批工程和功能提交建立。模块目录名在各层统一使用 `assets`、`billing`、`monitoring`、`membership`、`settlement`。
+
+| 位置 | 目录与内容 | 谁维护 |
+| --- | --- | --- |
+| `backend/` | 单个 Maven 工程。入口为 `src/main/java/com/evcharging/ChargingApplication.java`，配置在 `src/main/resources/application.yml`。 | 组长协调后端骨架和共用依赖。 |
+| `backend/src/main/java/com/evcharging/` | 五个同级业务包，每个包内按需设 `controller/`、`service/`、`mapper/`、`dto/` 和 `entity/`。共享响应和异常处理放 `common/`，会话和权限配置放 `security/`。 | A–E 各管自己的包，D 维护登录和权限。 |
+| `backend/src/main/resources/mapper/` | 每个模块一个子目录，XML 文件与 Java Mapper 对应。测试放在 `backend/src/test/java/com/evcharging/<模块>/`。 | 对应模块负责人。 |
+| `frontend/` | 单个 Vue 工程。页面放 `src/views/<模块>/`，请求放 `src/api/<模块>.js`，共用 Axios 实例放 `src/api/http.js`。模块路由放 `src/router/modules/<模块>.js`，从 `src/router/index.js` 汇总。 | D 维护前端骨架、公共布局和路由入口；A–E 各管自己的页面、请求和路由文件。 |
+| `database/` | `schema/<模块>.sql` 定义表和约束，`objects/<模块>.sql` 放视图、存储过程与触发器，`seed/<模块>.sql` 放测试数据，`queries/<模块>.sql` 放业务查询。统一入口为 `init.sql`。 | A 维护初始化顺序；各模块负责人提供自己的脚本和数据。 |
+| `docs/` | `<模块>/` 放数据字典、局部 E-R 图、接口样例、查询计划和测试记录；`shared/` 放全局 UML、跨模块约定及汇总材料。 | A 汇总数据库设计，C 汇总测试结果，E 汇总报告与答辩材料。 |
+
+**例：B 实现“开始充电”时改哪些文件？** 页面在 `frontend/src/views/billing/`，经 `src/api/billing.js` 调用 `POST /api/orders`。后端由 `billing/controller/ChargingOrderController.java` 接收请求，`billing/service/ChargingOrderService.java` 在同一事务中调用 A 的占枪方法并创建订单。订单写入由 `billing/mapper/ChargingOrderMapper.java` 和 `resources/mapper/billing/ChargingOrderMapper.xml` 完成。A 维护枪状态的更新规则，B 测试建单失败是否释放占用。
+
+**并行开发的第一步。** 组长协调首个骨架 PR，统一 Maven 配置、后端入口、Vue 构建文件、开发代理及示例数据库配置。与此同时，A 给出场站、桩和枪的 ID，D 给出测试用户和车辆，B 给出订单与金额样例。C、E 可用这组数据先写查询和页面。骨架合并后，各分支同步 `main`，再用真实接口替换样例。
 
 **首次启动的约定**
 
