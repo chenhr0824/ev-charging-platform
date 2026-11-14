@@ -99,6 +99,9 @@
    ```
 
 4. **检查整条链路。** 打开 http://localhost:5173/ 并点击“检查连接”。页面经 Axios 和 Vite 代理访问 `GET /api/health`，MyBatis 通过连接池在配置的数据库执行 `SELECT 1`。显示“后端已响应，数据库查询成功”即完成联调；若收到 HTTP 503，检查 MySQL 服务、库名、账号与密码。从浏览器直接打开 http://localhost:8080/api/health 可单独验证后端。
+
+   如果本机 8080 已被占用，在后端 CMD 执行 `set "SERVER_PORT=18083"`，在前端 CMD 执行 `set "API_PROXY_TARGET=http://127.0.0.1:18083"`，再分别启动两个服务。
+
 5. **提交前自测。** 根目录执行 `mvn -f backend/pom.xml test`。骨架集成测试通过测试专用 H2 验证 Spring Security、接口和 MyBatis XML 映射；真实 MySQL 的版本、事务及 SQL 兼容性仍以第 4 步和各模块的 MySQL 测试为准。在 `frontend/` 执行 `npm run build` 验证生产构建。
 
 只有首页静态资源与联调检查开放匿名读取。业务接口由 Spring Security 保护，D 模块接入登录和角色权限后再开放相应业务。各模块将自己的路由写为 `frontend/src/router/modules/<模块>.js`，默认导出 Vue Router 路由数组，公共路由入口会自动加载。
