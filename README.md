@@ -9,10 +9,10 @@
 | 模块 | 首个开发分支 | 模块目录名 | 负责范围 | 认领人 |
 | --- | --- | --- | --- | --- |
 | A 场站与充电设施 | `feature/a-station-assets` | `assets` | 场站、桩、枪及状态历史；整合全局 UML 和建库脚本。 | 江忆南 |
-| B 充电订单与计费 | `feature/b-order-billing` | `billing` | 启停充电、分时核价、支付与退款；验证并发占枪和回滚。 | 待认领 |
+| B 充电订单与计费 | `feature/b-order-billing` | `billing` | 启停充电、分时核价、支付与退款；验证并发占枪和回滚。 | 徐涛 |
 | C 设备监控与故障工单 | `feature/c-monitoring` | `monitoring` | 采集、告警、派单与修复复核；汇总全组测试结果。 | 安家成 |
 | D 用户与会员运营 | `feature/d-membership` | `membership` | 用户、车辆、余额与券；实现登录权限、公共导航和页面布局。 | 刘澈 |
-| E 结算与对账 | `feature/e-settlement` | `settlement` | 分账、差异追溯、开票与红冲；整合小组报告、PPT 和答辩附件。 | 待认领 |
+| E 结算与对账 | `feature/e-settlement` | `settlement` | 分账、差异追溯、开票与红冲；整合小组报告、PPT 和答辩附件。 | 陈昊然 |
 
 每人负责本模块的表、SQL、Java 接口、Vue 页面、测试和报告。五个人可以同时开工。共享的 Maven 工程、Vue 工程及依赖文件由组长协调一人先提交，其他成员可先写模块数据字典、用例和接口样例，使用同一组示例 ID 联调。
 
