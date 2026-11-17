@@ -1,0 +1,17 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/ev_charging}
+    username: ${SPRING_DATASOURCE_USERNAME:ev_charging_dev}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    hikari:
+      connection-timeout: 3000
+      initialization-fail-timeout: -1
+mybatis:
+  mapper-locations: classpath*:mapper/**/*.xml
+  configuration:
+    map-underscore-to-camel-case: true
+server:
+  port: 8080
+  servlet:
+    session:
+      timeout: 30m
