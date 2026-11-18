@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.membership.mapper.ProfileVehicleMapper">
+    <select id="lockMember" resultType="com.evcharging.membership.mapper.ProfileVehicleMapper$MemberRow">
+        SELECT id, account_id, status FROM member_user WHERE id = #{userId} FOR UPDATE
+    </select>
+
+    <select id="findProfile" resultType="com.evcharging.membership.mapper.ProfileVehicleMapper$ProfileRow">
+        SELECT m.id, m.account_id, a.phone_mask, m.real_name_status, m.member_level,
+               m.register_channel, m.registered_at, m.fleet_id, m.member_monthly_limit, m.status
+        FROM member_user m JOIN sys_account a ON a.id = m.account_id
+        WHERE m.id = #{userId} AND m.account_id = #{accountId}
+    </select>
+
+    <update id="updatePhone">
+        UPDATE sys_account
+        SET phone_cipher = #{cipher,jdbcType=VARBINARY}, phone_mask = #{mask,jdbcType=VARCHAR},
+            phone_hash = #{hash,jdbcType=VARCHAR}
+        WHERE id = #{accountId}
+    </update>
+
+    <select id="countVehicles" resultType="long">
+        SELECT COUNT(*) FROM vehicle_binding vb
+        JOIN member_user m ON m.id = vb.user_id
+        WHERE vb.user_id = #{userId} AND m.account_id = #{accountId} AND vb.status = 'ACTIVE'
+    </select>
+
+    <select id="findVehicles" resultType="com.evcharging.membership.mapper.ProfileVehicleMapper$BoundVehicleRow">
+        SELECT v.id, vb.id AS binding_id, v.plate_mask, v.model, v.battery_capacity_kwh,
+               v.max_charge_power_kw, v.fast_charge_supported, v.status, vb.bound_at
+        FROM vehicle_binding vb
+        JOIN member_user m ON m.id = vb.user_id
+        JOIN member_vehicle v ON v.id = vb.vehicle_id
+        WHERE vb.user_id = #{userId} AND m.account_id = #{accountId} AND vb.status = 'ACTIVE'
+        ORDER BY vb.created_at DESC, vb.id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <sql id="vehicleColumns">
+        id, plate_mask, model, battery_capacity_kwh, max_charge_power_kw, fast_charge_supported, status
+    </sql>
+
+    <select id="lockVehicleByHash" resultType="com.evcharging.membership.mapper.ProfileVehicleMapper$VehicleRow">
+        SELECT <include refid="vehicleColumns"/> FROM member_vehicle WHERE plate_hash = #{hash} FOR UPDATE
+    </select>
+
+    <select id="lockVehicle" resultType="com.evcharging.membership.mapper.ProfileVehicleMapper$VehicleRow">
+        SELECT <include refid="vehicleColumns"/> FROM member_vehicle WHERE id = #{vehicleId} FOR UPDATE
+    </select>
+
+    <select id="activeBinding" resultType="com.evcharging.membership.mapper.ProfileVehicleMapper$BindingRow">
+        SELECT id, vehicle_id, user_id, status, bound_at FROM vehicle_binding
+        WHERE vehicle_id = #{vehicleId} AND status = 'ACTIVE' FOR UPDATE
+    </select>
+
+    <select id="ownedBinding" resultType="com.evcharging.membership.mapper.ProfileVehicleMapper$BindingRow">
+        SELECT id, vehicle_id, user_id, status, bound_at FROM vehicle_binding
+        WHERE id = #{bindingId} AND user_id = #{userId}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <select id="hasActiveOrder" resultType="boolean">
+        SELECT COUNT(*) &gt; 0 FROM charging_order
+        WHERE vehicle_id = #{vehicleId} AND status IN ('CHARGING', 'REVIEWING')
+    </select>
+
+    <select id="lastUnboundAt" resultType="java.time.LocalDateTime">
+        SELECT MAX(unbound_at) FROM vehicle_binding WHERE vehicle_id = #{vehicleId}
+    </select>
+
+    <insert id="insertVehicle" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO member_vehicle (plate_hash, plate_cipher, plate_mask, model,
+            battery_capacity_kwh, max_charge_power_kw, fast_charge_supported, status)
+        VALUES (#{hash}, #{cipher,jdbcType=VARBINARY}, #{mask}, #{model},
+            #{batteryCapacityKwh}, #{maxChargePowerKw}, #{fastChargeSupported}, 'ACTIVE')
+    </insert>
+
+    <insert id="insertBinding" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO vehicle_binding (vehicle_id, user_id, bound_at, status)
+        VALUES (#{vehicleId}, #{userId}, #{boundAt}, 'ACTIVE')
+    </insert>
+
+    <update id="endBinding">
+        UPDATE vehicle_binding SET status = 'ENDED', unbound_at = #{unboundAt}
+        WHERE id = #{bindingId} AND user_id = #{userId} AND status = 'ACTIVE'
+    </update>
+</mapper>
