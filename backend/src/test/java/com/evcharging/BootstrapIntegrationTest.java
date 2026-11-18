@@ -13,7 +13,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:bootstrap;MODE=MySQL",
         "spring.datasource.username=sa",
-        "spring.datasource.password="
+        "spring.datasource.password=",
+        // 生产配置用 MySQL 的 SET time_zone = '+00:00'；H2 需用其自身语法。
+        "spring.datasource.hikari.connection-init-sql=SET TIME ZONE 'UTC'"
 })
 @AutoConfigureMockMvc
 class BootstrapIntegrationTest {

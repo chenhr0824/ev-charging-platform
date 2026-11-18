@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.billing.integration.BillingIntegrationMapper">
+
+    <select id="selectGun" resultType="com.evcharging.billing.integration.IntegrationRows$GunRow">
+        SELECT g.id                AS gun_id,
+               g.pile_id           AS pile_id,
+               p.station_id        AS station_id,
+               s.operator_id       AS station_operator_id,
+               o.id                AS operator_id,
+               g.max_power_kw      AS max_power_kw,
+               g.enabled           AS gun_enabled,
+               g.status            AS gun_status,
+               (g.retired_at IS NOT NULL) AS gun_retired,
+               p.enabled           AS pile_enabled,
+               p.status            AS pile_status,
+               (p.retired_at IS NOT NULL) AS pile_retired,
+               s.status            AS station_status,
+               o.enabled           AS operator_enabled
+        FROM charging_gun g
+        JOIN charging_pile p ON p.id = g.pile_id
+        JOIN station s ON s.id = p.station_id
+        JOIN operator o ON o.id = s.operator_id
+        WHERE g.id = #{gunId}
+    </select>
+
+    <select id="selectMemberByAccount" resultType="com.evcharging.billing.integration.IntegrationRows$MemberRow">
+        SELECT m.id                    AS user_id,
+               m.account_id            AS account_id,
+               m.fleet_id              AS fleet_id,
+               m.status                AS member_status,
+               m.member_monthly_limit  AS member_monthly_limit,
+               a.status                AS account_status
+        FROM member_user m
+        JOIN sys_account a ON a.id = m.account_id
+        WHERE m.account_id = #{accountId}
+    </select>
+
+    <select id="selectVehicleBinding" resultType="com.evcharging.billing.integration.IntegrationRows$VehicleBindingRow">
+        SELECT v.id          AS vehicle_id,
+               b.user_id     AS user_id,
+               v.status      AS vehicle_status,
+               b.status      AS binding_status
+        FROM vehicle_binding b
+        JOIN member_vehicle v ON v.id = b.vehicle_id
+        WHERE b.user_id = #{userId}
+          AND b.vehicle_id = #{vehicleId}
+          AND b.status = 'ACTIVE'
+          AND b.unbound_at IS NULL
+    </select>
+
+    <select id="selectFleet" resultType="com.evcharging.billing.integration.IntegrationRows$FleetRow">
+        SELECT id, status, credit_limit
+        FROM fleet
+        WHERE id = #{fleetId}
+    </select>
+
+    <select id="selectMemberUsed" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(o.payable_amount - COALESCE((
+                   SELECT SUM(r.amount) FROM payment_refund r
+                   WHERE r.order_id = o.id AND r.status = 'SUCCEEDED'), 0)), 0)
+        FROM charging_order o
+        WHERE o.user_id = #{userId}
+          AND o.quota_period_start = #{periodStart}
+          AND o.status IN ('PENDING_PAYMENT', 'PAID', 'REVIEWING')
+    </select>
+
+    <select id="selectMemberReserved" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(o.quota_reserved_amount), 0)
+        FROM charging_order o
+        WHERE o.user_id = #{userId}
+          AND o.quota_period_start = #{periodStart}
+          AND o.status = 'CHARGING'
+    </select>
+
+    <select id="selectFleetUsed" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(o.payable_amount - COALESCE((
+                   SELECT SUM(r.amount) FROM payment_refund r
+                   WHERE r.order_id = o.id AND r.status = 'SUCCEEDED'), 0)), 0)
+        FROM charging_order o
+        WHERE o.fleet_id_snapshot = #{fleetId}
+          AND o.quota_period_start = #{periodStart}
+          AND o.status IN ('PENDING_PAYMENT', 'PAID', 'REVIEWING')
+    </select>
+
+    <select id="selectFleetReserved" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(o.quota_reserved_amount), 0)
+        FROM charging_order o
+        WHERE o.fleet_id_snapshot = #{fleetId}
+          AND o.quota_period_start = #{periodStart}
+          AND o.status = 'CHARGING'
+    </select>
+
+    <select id="selectCoupon" resultType="com.evcharging.billing.integration.IntegrationRows$CouponRow">
+        SELECT ci.id                                AS issue_id,
+               ci.user_id                           AS user_id,
+               ci.status                            AS status,
+               ci.face_value_snapshot               AS face_value,
+               ci.threshold_snapshot                AS threshold_amount,
+               ci.valid_from                        AS valid_from,
+               ci.valid_to                          AS valid_to,
+               ci.applicable_station_id_snapshot    AS applicable_station_id,
+               ci.target_member_level_snapshot      AS target_member_level,
+               cr.redeemed_amount                   AS redeemed_amount
+        FROM coupon_issue ci
+        LEFT JOIN coupon_redemption cr ON cr.issue_id = ci.id
+        WHERE ci.id = #{issueId}
+    </select>
+
+    <select id="selectWalletBalance" resultType="java.math.BigDecimal">
+        SELECT balance FROM member_account WHERE user_id = #{userId}
+    </select>
+
+    <select id="selectWalletStatus" resultType="java.lang.String">
+        SELECT status FROM member_account WHERE user_id = #{userId}
+    </select>
+
+    <select id="countStation" resultType="java.lang.Integer">
+        SELECT COUNT(*) FROM station WHERE id = #{stationId}
+    </select>
+
+    <select id="selectStationOperator" resultType="java.lang.Long">
+        SELECT operator_id FROM station WHERE id = #{stationId}
+    </select>
+
+</mapper>
