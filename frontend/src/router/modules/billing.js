@@ -15,5 +15,10 @@ export default [
     path: '/billing/rules',
     component: () => import('../../views/billing/RulesView.vue'),
     meta: { title: '计费规则' }
+  },
+  {
+    path: '/billing/summary',
+    component: () => import('../../views/billing/SummaryView.vue'),
+    meta: { title: '账单汇总' }
   }
 ]

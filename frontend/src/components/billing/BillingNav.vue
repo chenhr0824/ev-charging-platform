@@ -2,6 +2,7 @@
   <nav class="billing-nav">
     <RouterLink to="/orders">充电订单</RouterLink>
     <RouterLink to="/billing/rules">计费规则</RouterLink>
+    <RouterLink to="/billing/summary">账单汇总</RouterLink>
     <span class="hint">演示环境：余额支付与电量为模拟数据</span>
   </nav>
 </template>
