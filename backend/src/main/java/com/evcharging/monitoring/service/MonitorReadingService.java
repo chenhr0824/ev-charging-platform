@@ -72,7 +72,19 @@ public class MonitorReadingService {
         reading.setModuleTempC(request.moduleTempC());
         reading.setOfflineDurationS(request.offlineDurationS());
         reading.setFaultCode(request.faultCode());
-        readingMapper.insert(reading);
+        try {
+            readingMapper.insert(reading);
+        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+            // 唯一键 (pile_id, gun_key, collected_at)：同键同内容返回原记录，不同内容报冲突
+            MonitorReading existing = readingMapper.findBySampleKey(
+                    reading.getPileId(), reading.getGunId(), reading.getCollectedAt());
+            if (existing != null && sameSample(existing, reading)) {
+                return existing;
+            }
+            throw MonitoringException.stateConflict("READING_CONFLICT",
+                    "相同采集时刻已存在内容不同的记录：桩 " + reading.getPileId()
+                            + " 于 " + reading.getCollectedAt());
+        }
 
         if (rule != null) {
             raiseOrExtendAlarm(pile, request.gunId(), rule, reading.getCollectedAt());
@@ -110,6 +122,15 @@ public class MonitorReadingService {
         alarmService.writeEvent(alarm.getId(), "CREATED", null,
                 "采集上报故障码 " + rule.getAlarmCode() + "（桩 " + pile.getPileId()
                         + (gunId == null ? "" : "，枪 " + gunId) + "）");
+    }
+
+    private boolean sameSample(MonitorReading a, MonitorReading b) {
+        return java.util.Objects.equals(a.getOutputVoltageV(), b.getOutputVoltageV())
+                && java.util.Objects.equals(a.getOutputCurrentA(), b.getOutputCurrentA())
+                && java.util.Objects.equals(a.getPowerKw(), b.getPowerKw())
+                && java.util.Objects.equals(a.getModuleTempC(), b.getModuleTempC())
+                && java.util.Objects.equals(a.getOfflineDurationS(), b.getOfflineDurationS())
+                && java.util.Objects.equals(a.getFaultCode(), b.getFaultCode());
     }
 
     private void verifyGunBelongsToPile(Long pileId, Long gunId) {

@@ -98,12 +98,15 @@
          WHERE id = #{id} AND status = 'OPEN'
     </update>
 
+    <!-- 规范 5 节：升级按 escalateAfterMinutes 计时，不是响应截止时间 -->
     <select id="findOverdue" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
-        SELECT * FROM device_alarm
-         WHERE status = 'OPEN'
-           AND acknowledged_at IS NULL
-           AND response_deadline &lt; #{now}
-         ORDER BY response_deadline
+        SELECT a.*
+          FROM device_alarm a
+          JOIN alarm_rule r ON r.id = a.rule_id
+         WHERE a.status = 'OPEN'
+           AND a.acknowledged_at IS NULL
+           AND DATE_ADD(a.occurred_at, INTERVAL r.escalate_after_minutes MINUTE) &lt;= #{now}
+         ORDER BY a.occurred_at
     </select>
 
     <select id="findRecoveryDue" resultType="com.evcharging.monitoring.entity.DeviceAlarm">

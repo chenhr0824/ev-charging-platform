@@ -7,6 +7,14 @@
          WHERE id = #{pileId}
     </select>
 
+    <select id="findForUpdate" resultType="com.evcharging.monitoring.dto.PileHeartbeat">
+        SELECT id AS pile_id, station_id, status, enabled, last_heartbeat_at,
+               monitoring_started_at, retired_at
+          FROM charging_pile
+         WHERE id = #{pileId}
+           FOR UPDATE
+    </select>
+
     <select id="findMonitorable" resultType="com.evcharging.monitoring.dto.PileHeartbeat">
         SELECT id AS pile_id, station_id, status, enabled, last_heartbeat_at,
                monitoring_started_at, retired_at

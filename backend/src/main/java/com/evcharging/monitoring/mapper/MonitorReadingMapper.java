@@ -12,6 +12,11 @@ public interface MonitorReadingMapper {
 
     MonitorReading findById(@Param("id") Long id);
 
+    /** 按唯一键 (pile_id, gun_key, collected_at) 查已有采集。 */
+    MonitorReading findBySampleKey(@Param("pileId") Long pileId,
+                                      @Param("gunId") Long gunId,
+                                      @Param("collectedAt") LocalDateTime collectedAt);
+
     MonitorReading findLatestByPile(@Param("pileId") Long pileId);
 
     MonitorReading findLatestByPileGun(@Param("pileId") Long pileId, @Param("gunId") Long gunId);

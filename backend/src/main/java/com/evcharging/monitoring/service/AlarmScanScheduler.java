@@ -74,7 +74,12 @@ public class AlarmScanScheduler {
         LocalDateTime now = LocalDateTime.now();
         int created = 0;
 
-        for (PileHeartbeat pile : pileMapper.findMonitorable()) {
+        for (PileHeartbeat candidate : pileMapper.findMonitorable()) {
+            // 锁设备后重读，避免刚写入的新心跳被判成离线
+            PileHeartbeat pile = pileMapper.findForUpdate(candidate.getPileId());
+            if (pile == null) {
+                continue;
+            }
             LocalDateTime baseline = later(pile.getLastHeartbeatAt(), pile.getMonitoringStartedAt());
             if (baseline == null) {
                 continue;

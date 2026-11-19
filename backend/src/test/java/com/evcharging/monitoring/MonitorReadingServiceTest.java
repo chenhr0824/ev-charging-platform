@@ -112,6 +112,26 @@ class MonitorReadingServiceTest {
     }
 
     @Test
+    void duplicateSampleWithSameContentReturnsExisting() {
+        LocalDateTime at = LocalDateTime.of(2027, 4, 1, 1, 0, 0);
+        MonitorReading first = readingService.ingest(reading(4L, at, null));
+        MonitorReading second = readingService.ingest(reading(4L, at, null));
+        assertThat(second.getId()).isEqualTo(first.getId());
+    }
+
+    @Test
+    void duplicateSampleWithDifferentContentIsRejected() {
+        LocalDateTime at = LocalDateTime.of(2027, 4, 1, 2, 0, 0);
+        readingService.ingest(reading(4L, at, null));
+        ReadingIngestRequest different = new ReadingIngestRequest(4L, null, at,
+                new BigDecimal("380.00"), new BigDecimal("50.00"),
+                new BigDecimal("20.00"), new BigDecimal("36.00"), 0, null);
+        assertThatThrownBy(() -> readingService.ingest(different))
+                .isInstanceOf(MonitoringException.class)
+                .extracting("code").isEqualTo("READING_CONFLICT");
+    }
+
+    @Test
     void pageRejectsInvertedTimeRange() {
         assertThatThrownBy(() -> readingService.page(null, null,
                 LocalDateTime.of(2027, 1, 2, 0, 0), LocalDateTime.of(2027, 1, 1, 0, 0), 1, 10))

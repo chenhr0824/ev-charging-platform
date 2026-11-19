@@ -15,6 +15,9 @@ import org.apache.ibatis.annotations.Param;
 public interface PileHeartbeatMapper {
     PileHeartbeat findById(@Param("pileId") Long pileId);
 
+    /** 行锁重读：防止新心跳与离线扫描竞争（规范 5 节）。 */
+    PileHeartbeat findForUpdate(@Param("pileId") Long pileId);
+
     /** 参与离线扫描的桩：已启用、未退役、monitoring_started_at 非空。 */
     List<PileHeartbeat> findMonitorable();
 

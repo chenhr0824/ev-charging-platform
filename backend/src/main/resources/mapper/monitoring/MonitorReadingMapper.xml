@@ -14,6 +14,14 @@
         SELECT * FROM monitor_reading WHERE id = #{id}
     </select>
 
+    <select id="findBySampleKey" resultType="com.evcharging.monitoring.entity.MonitorReading">
+        SELECT * FROM monitor_reading
+         WHERE pile_id = #{pileId}
+           AND gun_key = COALESCE(#{gunId}, 0)
+           AND collected_at = #{collectedAt}
+         LIMIT 1
+    </select>
+
     <select id="findLatestByPile" resultType="com.evcharging.monitoring.entity.MonitorReading">
         SELECT * FROM monitor_reading
          WHERE pile_id = #{pileId}

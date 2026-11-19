@@ -109,6 +109,27 @@ class AlarmScanSchedulerTest {
     }
 
     @Test
+    void escalationWaitsForEscalateAfterMinutes() {
+        // 规则 escalate_after_minutes=30：发生 20 分钟后即使超过响应截止也不升级
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
+                + "acknowledged_at = NULL, escalation_level = 0 WHERE id = 14",
+                now.minusMinutes(20), now.minusMinutes(10));
+        scheduler.scanOverdue();
+        assertThat(alarmMapper.findById(14L).getEscalationLevel()).isZero();
+    }
+
+    @Test
+    void escalationFiresAfterEscalateWindow() {
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
+                + "acknowledged_at = NULL, escalation_level = 0 WHERE id = 15",
+                now.minusMinutes(40), now.minusMinutes(30));
+        scheduler.scanOverdue();
+        assertThat(alarmMapper.findById(15L).getEscalationLevel()).isGreaterThan(0);
+    }
+
+    @Test
     void recoveryScanClosesObservationThatElapsed() {
         // 造一条 PROCESSING 且观察期满的告警
         // chk_alarm_ack_time 要求 PROCESSING 必须有 acknowledged_at
