@@ -110,7 +110,20 @@
 
 5. **提交前自测。** 根目录执行 `mvn -f backend/pom.xml test`。骨架集成测试通过测试专用 H2 验证 Spring Security、接口和 MyBatis XML 映射；真实 MySQL 的版本、事务及 SQL 兼容性仍以第 4 步和各模块的 MySQL 测试为准。在 `frontend/` 执行 `npm run build` 验证生产构建。
 
-只有首页静态资源与联调检查开放匿名读取。业务接口由 Spring Security 保护，D 模块接入登录和角色权限后再开放相应业务。各模块将自己的路由写为 `frontend/src/router/modules/<模块>.js`，默认导出 Vue Router 路由数组，公共路由入口会自动加载。
+**验收登录（仅演示库）。** 导入统一数据后，按 [D 模块自测记录](docs/membership/业务自测记录.md) 导入 `database/seed/membership_rbac.sql`，并在后端启动前执行 `set "SPRING_PROFILES_ACTIVE=demo"`。打开前端 `/login`，用演示账号检查登录、刷新恢复和退出。
+
+首页、静态资源、联调检查及登录所需的接口允许匿名访问，登录请求仍需 CSRF。业务接口由 Spring Security 保护，各模块通过 `IdentityFacade` 校验业务权限和数据范围。各模块将自己的路由写为 `frontend/src/router/modules/<模块>.js`，默认导出 Vue Router 路由数组，公共路由入口会自动加载。
+
+### D 会员后端与联调
+
+会员资料、车辆绑定、钱包流水、车队额度、优惠活动及授权管理的 HTTP 接口见[业务接口规范第 6 节](docs/shared/业务接口规范.md)。`frontend/src/api/membership.js` 只提供请求封装；这些业务接口的页面仍需由团队按前端设计安排接入。
+
+- 资料和车牌写入使用 AES-GCM 加密及 HMAC-SHA-256 检索。运行进程需从环境变量 `EV_PII_ENCRYPTION_KEY`、`EV_PII_HMAC_KEY` 读取各自的 Base64 编码 32 字节密钥；未配置时相关敏感字段写入不可用。不要把密钥写入配置文件或日志。使用统一样例时必须与该样例的密钥和规范化方式一致，否则既有密文无法解密、车牌去重也无法正确匹配；换钥需先设计迁移。
+- 充值为模拟入账，默认关闭；`demo` profile 显式启用，仅用于隔离演示库，不涉及真实收款。`MemberFacade` 的开充额度、用券和余额扣退必须加入调用方的 `READ_COMMITTED` 事务；B 需按共享规范持有前序资源锁、校验交易事实并负责金额上限，任何一步失败整笔回滚。
+- 车队账号只能管理自身车队；当前 ADMIN 的跨车队访问要求明确配置 `allOperators=true`。现有模型没有运营商到车队的授权映射，限制在部分运营商的 ADMIN 不能据此推导可管理的车队范围，需后续协调数据模型。
+- 统一契约允许零元订单按门槛试算，而现有 `coupon_redemption.redeemed_amount` 必须大于零。零元且符合门槛时试算仍返回可用，但核销返回 `STATE_CONFLICT`，待团队统一金额口径与表约束；其余规则不变。`database/objects/membership.sql` 中原有过程和触发器未纳入本次业务运行，启用前需另做兼容性验证。
+
+真实 MySQL 集成测试仅在设置 `EV_TEST_MYSQL_URL` 时启用，并要求同时提供 `EV_TEST_MYSQL_USER`、`EV_TEST_MYSQL_PASSWORD`、`EV_TEST_MYSQL_DATADIR` 和 `EV_TEST_MYSQL_UUID`。测试会校验实例路径及 UUID 并修改测试数据，只能对按[统一测试数据说明](docs/shared/统一测试数据说明.md)初始化并导入 D 授权的独立临时 MySQL 8.4 实例运行；还需为测试进程设置与演示样例匹配的两个敏感字段密钥环境变量。未设置测试 URL 时这些 MySQL 测试会跳过。
 
 ## 统一技术栈
 

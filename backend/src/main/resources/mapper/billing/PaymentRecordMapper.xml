@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.billing.mapper.PaymentRecordMapper">
+
+    <sql id="columns">
+        id, payment_no, order_id, payment_channel, transaction_no, amount, paid_at, created_at
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO payment_record (payment_no, order_id, payment_channel, transaction_no, amount, paid_at)
+        VALUES (#{paymentNo}, #{orderId}, #{paymentChannel}, #{transactionNo}, #{amount}, #{paidAt})
+    </insert>
+
+    <select id="selectById" resultType="com.evcharging.billing.entity.PaymentRecord">
+        SELECT <include refid="columns"/> FROM payment_record WHERE id = #{id}
+    </select>
+
+    <select id="selectByIdForUpdate" resultType="com.evcharging.billing.entity.PaymentRecord">
+        SELECT <include refid="columns"/> FROM payment_record WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="selectByPaymentNo" resultType="com.evcharging.billing.entity.PaymentRecord">
+        SELECT <include refid="columns"/> FROM payment_record WHERE payment_no = #{paymentNo}
+    </select>
+
+    <select id="sumPaidByOrder" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(amount), 0) FROM payment_record WHERE order_id = #{orderId}
+    </select>
+
+    <select id="selectPageByOrder" resultType="com.evcharging.billing.entity.PaymentRecord">
+        SELECT <include refid="columns"/>
+        FROM payment_record
+        WHERE order_id = #{orderId}
+        ORDER BY paid_at ASC, id ASC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countByOrder" resultType="long">
+        SELECT COUNT(*) FROM payment_record WHERE order_id = #{orderId}
+    </select>
+
+    <select id="selectByOrderBetween" resultType="com.evcharging.billing.entity.PaymentRecord">
+        SELECT <include refid="columns"/>
+        FROM payment_record
+        WHERE order_id = #{orderId}
+          AND paid_at &gt;= #{from}
+          AND paid_at &lt; #{to}
+        ORDER BY paid_at ASC, id ASC
+    </select>
+
+    <select id="selectAllByOrder" resultType="com.evcharging.billing.entity.PaymentRecord">
+        SELECT <include refid="columns"/>
+        FROM payment_record
+        WHERE order_id = #{orderId}
+        ORDER BY paid_at ASC, id ASC
+    </select>
+
+</mapper>

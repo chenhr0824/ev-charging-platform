@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.billing.mapper.ChargingRuleMapper">
+
+    <sql id="columns">
+        id, station_id, time_type, version_no, electricity_price, service_fee_price,
+        service_fee_mode, free_minutes, minimum_amount, effective_from, effective_to, created_at
+    </sql>
+
+    <select id="selectTimePeriods" resultType="com.evcharging.billing.entity.ChargingTimePeriod">
+        SELECT id,
+               time_type,
+               TIME_FORMAT(start_time, '%H:%i:%s') AS start_time,
+               TIME_FORMAT(end_time, '%H:%i:%s') AS end_time,
+               updated_at
+        FROM charging_time_period
+        ORDER BY start_time ASC
+    </select>
+
+    <select id="selectById" resultType="com.evcharging.billing.entity.ChargingRule">
+        SELECT <include refid="columns"/> FROM charging_rule WHERE id = #{id}
+    </select>
+
+    <select id="selectRulesForBilling" resultType="com.evcharging.billing.entity.ChargingRule">
+        SELECT <include refid="columns"/>
+        FROM charging_rule
+        WHERE station_id = #{stationId}
+          AND effective_from &lt; #{to}
+          AND (effective_to IS NULL OR effective_to &gt; #{from})
+        ORDER BY effective_from ASC, id ASC
+    </select>
+
+    <select id="selectPage" resultType="com.evcharging.billing.entity.ChargingRule">
+        SELECT <include refid="columns"/>
+        FROM charging_rule
+        WHERE station_id = #{stationId}
+        <if test="timeType != null">AND time_type = #{timeType}</if>
+        <if test="effectiveAt != null">
+            AND effective_from &lt;= #{effectiveAt}
+            AND (effective_to IS NULL OR effective_to &gt; #{effectiveAt})
+        </if>
+        ORDER BY effective_from DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countPage" resultType="long">
+        SELECT COUNT(*)
+        FROM charging_rule
+        WHERE station_id = #{stationId}
+        <if test="timeType != null">AND time_type = #{timeType}</if>
+        <if test="effectiveAt != null">
+            AND effective_from &lt;= #{effectiveAt}
+            AND (effective_to IS NULL OR effective_to &gt; #{effectiveAt})
+        </if>
+    </select>
+
+    <select id="selectMaxVersion" resultType="java.lang.Integer">
+        SELECT MAX(version_no) FROM charging_rule
+        WHERE station_id = #{stationId} AND time_type = #{timeType}
+    </select>
+
+    <select id="countOverlap" resultType="long">
+        SELECT COUNT(*)
+        FROM charging_rule
+        WHERE station_id = #{stationId}
+          AND time_type = #{timeType}
+          AND effective_from &lt; #{effectiveTo}
+          AND (effective_to IS NULL OR effective_to &gt; #{effectiveFrom})
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO charging_rule (
+            station_id, time_type, version_no, electricity_price, service_fee_price,
+            service_fee_mode, free_minutes, minimum_amount, effective_from, effective_to
+        ) VALUES (
+            #{stationId}, #{timeType}, #{versionNo}, #{electricityPrice}, #{serviceFeePrice},
+            #{serviceFeeMode}, #{freeMinutes}, #{minimumAmount}, #{effectiveFrom}, #{effectiveTo}
+        )
+    </insert>
+
+</mapper>
