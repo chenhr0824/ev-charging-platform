@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.membership.mapper.FleetMapper">
+    <select id="lockMember" resultType="com.evcharging.membership.mapper.FleetMapper$MemberRow">
+        SELECT id, account_id, fleet_id, member_monthly_limit, status
+        FROM member_user WHERE id = #{userId} FOR UPDATE
+    </select>
+
+    <select id="activeLoginAccount" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM sys_account WHERE id = #{accountId} AND status = 'ACTIVE'
+                      AND (locked_until IS NULL OR locked_until &lt;= #{now}))
+    </select>
+
+    <select id="activeVehicleBinding" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM vehicle_binding b JOIN member_vehicle v ON v.id = b.vehicle_id
+                      WHERE b.active_vehicle_id = #{vehicleId} AND b.user_id = #{userId} AND v.status = 'ACTIVE')
+    </select>
+
+    <select id="fleet" resultType="com.evcharging.membership.mapper.FleetMapper$FleetRow">
+        SELECT id, account_id, fleet_name, contact_phone_mask, credit_limit, status
+        FROM fleet WHERE id = #{fleetId}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <update id="setFleetLimit">
+        UPDATE fleet SET credit_limit = #{limit}, updated_at = #{at} WHERE id = #{fleetId}
+    </update>
+
+    <update id="setMemberLimit">
+        UPDATE member_user SET member_monthly_limit = #{limit,jdbcType=DECIMAL}, updated_at = #{at} WHERE id = #{userId}
+    </update>
+
+    <sql id="profileColumns">
+        m.id, m.account_id, a.phone_mask, m.real_name_status, m.member_level, m.register_channel, m.registered_at,
+        m.fleet_id, m.member_monthly_limit, m.status
+    </sql>
+
+    <select id="profile" resultType="com.evcharging.membership.mapper.FleetMapper$ProfileRow">
+        SELECT <include refid="profileColumns"/> FROM member_user m JOIN sys_account a ON a.id = m.account_id
+        WHERE m.id = #{userId}
+    </select>
+
+    <select id="memberCount" resultType="long">
+        SELECT COUNT(*) FROM member_user WHERE fleet_id = #{fleetId}
+    </select>
+
+    <select id="profiles" resultType="com.evcharging.membership.mapper.FleetMapper$ProfileRow">
+        SELECT <include refid="profileColumns"/> FROM member_user m JOIN sys_account a ON a.id = m.account_id
+        WHERE m.fleet_id = #{fleetId} ORDER BY m.created_at DESC, m.id DESC LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
+    <sql id="usageAmounts">
+        COALESCE(SUM(CASE WHEN o.status IN ('PENDING_PAYMENT', 'PAID')
+                          THEN GREATEST(o.payable_amount - COALESCE((
+                              SELECT SUM(r.amount) FROM payment_refund r
+                              WHERE r.order_id = o.id AND r.status = 'SUCCEEDED'), 0.00), 0.00)
+                          ELSE 0.00 END), 0.00) AS used_amount,
+        COALESCE(SUM(CASE WHEN o.status IN ('CHARGING', 'REVIEWING') THEN COALESCE(o.quota_reserved_amount, 0.00)
+                          ELSE 0.00 END), 0.00) AS reserved_amount
+    </sql>
+
+    <select id="usage" resultType="com.evcharging.membership.mapper.FleetMapper$QuotaUsage">
+        SELECT <include refid="usageAmounts"/> FROM charging_order o WHERE o.quota_period_start = #{periodStart}
+        <if test="userId != null">AND o.user_id = #{userId}</if>
+        <if test="fleetId != null">AND o.fleet_id_snapshot = #{fleetId}</if>
+    </select>
+
+    <select id="memberUsage" resultType="com.evcharging.membership.mapper.FleetMapper$MemberUsage">
+        SELECT m.id AS user_id, m.member_monthly_limit, <include refid="usageAmounts"/>
+        FROM member_user m LEFT JOIN charging_order o ON o.user_id = m.id
+            AND o.fleet_id_snapshot = #{fleetId} AND o.quota_period_start = #{periodStart}
+        WHERE m.fleet_id = #{fleetId}
+        GROUP BY m.id, m.member_monthly_limit ORDER BY m.id
+    </select>
+</mapper>

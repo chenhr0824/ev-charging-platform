@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.membership.mapper.SecurityGrantMapper">
+    <resultMap id="roleView" type="com.evcharging.membership.dto.SecurityGrantViews$Role">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="role_code" javaType="java.lang.String"/>
+            <arg column="role_name" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="permissionView" type="com.evcharging.membership.dto.SecurityGrantViews$Permission">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="permission_code" javaType="java.lang.String"/>
+            <arg column="permission_name" javaType="java.lang.String"/>
+            <arg column="resource_type" javaType="java.lang.String"/>
+            <arg column="parent_id" javaType="java.lang.Long"/>
+            <arg column="route_path" javaType="java.lang.String"/>
+            <arg column="component_key" javaType="java.lang.String"/>
+            <arg column="sort_order" javaType="_int"/>
+            <arg column="http_method" javaType="java.lang.String"/>
+            <arg column="resource_path" javaType="java.lang.String"/>
+            <arg column="description" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <select id="roles" resultMap="roleView">
+        SELECT id, role_code, role_name, description, status
+        FROM sys_role
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="roleCount" resultType="long">
+        SELECT COUNT(*) FROM sys_role
+    </select>
+    <select id="permissions" resultMap="permissionView">
+        SELECT id, permission_code, permission_name, resource_type, parent_id, route_path,
+               component_key, sort_order, http_method, resource_path, description
+        FROM sys_permission
+        ORDER BY created_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="permissionCount" resultType="long">
+        SELECT COUNT(*) FROM sys_permission
+    </select>
+
+    <select id="lockCatalog" resultType="long">
+        SELECT id FROM sys_permission WHERE permission_code = 'security:manage' FOR UPDATE
+    </select>
+    <select id="lockRoles" resultType="com.evcharging.membership.mapper.SecurityGrantMapper$RoleRow">
+        SELECT id, role_code, status FROM sys_role ORDER BY id FOR UPDATE
+    </select>
+    <select id="lockAccount" resultType="com.evcharging.membership.mapper.SecurityGrantMapper$AccountRow">
+        SELECT id, account_type, status, locked_until FROM sys_account WHERE id = #{accountId} FOR UPDATE
+    </select>
+    <select id="lockPermissions" resultType="com.evcharging.membership.mapper.SecurityGrantMapper$PermissionRow">
+        SELECT id, permission_code FROM sys_permission
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ORDER BY id FOR UPDATE
+    </select>
+    <select id="roleIds" resultType="long">
+        SELECT role_id FROM sys_user_role WHERE account_id = #{accountId} ORDER BY role_id
+    </select>
+    <select id="permissionIds" resultType="long">
+        SELECT permission_id FROM sys_role_permission WHERE role_id = #{roleId} ORDER BY permission_id
+    </select>
+    <select id="accountIds" resultType="long">
+        SELECT account_id FROM sys_user_role WHERE role_id = #{roleId} ORDER BY account_id
+    </select>
+    <select id="effectiveGrants" resultType="com.evcharging.membership.mapper.SecurityGrantMapper$GrantRow">
+        SELECT r.id AS role_id, r.role_code, p.permission_code
+        FROM sys_role r
+        JOIN sys_role_permission rp ON rp.role_id = r.id
+        JOIN sys_permission p ON p.id = rp.permission_id
+        WHERE r.status = 'ACTIVE' AND p.permission_code NOT LIKE 'test:action:%'
+        ORDER BY r.id, p.permission_code
+    </select>
+
+    <delete id="removeAccountRoles">
+        DELETE FROM sys_user_role WHERE account_id = #{accountId} AND role_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+    <insert id="addAccountRoles">
+        INSERT INTO sys_user_role (account_id, role_id) VALUES
+        <foreach collection="ids" item="id" separator=",">(#{accountId}, #{id})</foreach>
+    </insert>
+    <delete id="removeRolePermissions">
+        DELETE FROM sys_role_permission WHERE role_id = #{roleId} AND permission_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+    <insert id="addRolePermissions">
+        INSERT INTO sys_role_permission (role_id, permission_id) VALUES
+        <foreach collection="ids" item="id" separator=",">(#{roleId}, #{id})</foreach>
+    </insert>
+</mapper>
