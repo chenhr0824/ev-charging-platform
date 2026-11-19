@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.membership.mapper.CouponMapper">
+    <sql id="activityColumns">
+        id, activity_name, face_value, threshold_amount, applicable_station_id, target_member_level,
+        target_fleet_id, target_user_id, target_rule, valid_from, valid_to, total_quota, issued_count,
+        redeem_rule, status, created_by, created_at, updated_at
+    </sql>
+
+    <sql id="issueColumns">
+        id, activity_id, user_id, coupon_code, face_value_snapshot, threshold_snapshot, valid_from,
+        valid_to, applicable_station_id_snapshot, target_member_level_snapshot, status, issued_at
+    </sql>
+
+    <select id="countCoupons" resultType="long">
+        SELECT COUNT(*) FROM coupon_issue WHERE user_id = #{userId}
+        <if test="status != null">AND status = #{status}</if>
+    </select>
+
+    <select id="pageCoupons" resultType="com.evcharging.membership.mapper.CouponMapper$IssueRow">
+        SELECT <include refid="issueColumns"/> FROM coupon_issue WHERE user_id = #{userId}
+        <if test="status != null">AND status = #{status}</if>
+        ORDER BY issued_at DESC, id DESC LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
+    <select id="memberLevel" resultType="string">
+        SELECT member_level FROM member_user WHERE id = #{userId}
+    </select>
+
+    <select id="countActivities" resultType="long">
+        SELECT COUNT(*) FROM coupon_activity
+        <if test="status != null">WHERE status = #{status}</if>
+    </select>
+
+    <select id="pageActivities" resultType="com.evcharging.membership.mapper.CouponMapper$ActivityRow">
+        SELECT <include refid="activityColumns"/> FROM coupon_activity
+        <if test="status != null">WHERE status = #{status}</if>
+        ORDER BY created_at DESC, id DESC LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
+    <select id="activity" resultType="com.evcharging.membership.mapper.CouponMapper$ActivityRow">
+        SELECT <include refid="activityColumns"/> FROM coupon_activity WHERE id = #{activityId}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <select id="lockMember" resultType="com.evcharging.membership.mapper.CouponMapper$MemberRow">
+        SELECT id, status, member_level, fleet_id FROM member_user WHERE id = #{userId} FOR UPDATE
+    </select>
+
+    <select id="order" resultType="com.evcharging.membership.mapper.CouponMapper$OrderRow">
+        SELECT o.id, o.user_id, o.station_id_snapshot, o.operator_id_snapshot, u.member_level
+        FROM charging_order o JOIN member_user u ON u.id = o.user_id WHERE o.id = #{orderId}
+    </select>
+
+    <select id="lockIssue" resultType="com.evcharging.membership.mapper.CouponMapper$IssueRow">
+        SELECT <include refid="issueColumns"/> FROM coupon_issue WHERE id = #{issueId} FOR UPDATE
+    </select>
+
+    <select id="redemptionForOrder" resultType="long">
+        SELECT id FROM coupon_redemption WHERE order_id = #{orderId}
+    </select>
+
+    <select id="stationExists" resultType="int">SELECT COUNT(*) FROM station WHERE id = #{id}</select>
+    <select id="fleetExists" resultType="int">SELECT COUNT(*) FROM fleet WHERE id = #{id}</select>
+    <select id="memberExists" resultType="int">SELECT COUNT(*) FROM member_user WHERE id = #{id}</select>
+
+    <insert id="insertActivity" useGeneratedKeys="true" keyProperty="row.id" keyColumn="id">
+        INSERT INTO coupon_activity
+        (activity_name, face_value, threshold_amount, applicable_station_id, target_member_level,
+         target_fleet_id, target_user_id, target_rule, valid_from, valid_to, total_quota, issued_count,
+         redeem_rule, status, created_by, created_at, updated_at)
+        VALUES
+        (#{row.activityName}, #{row.faceValue}, #{row.thresholdAmount}, #{row.applicableStationId,jdbcType=BIGINT},
+         #{row.targetMemberLevel,jdbcType=VARCHAR}, #{row.targetFleetId,jdbcType=BIGINT},
+         #{row.targetUserId,jdbcType=BIGINT}, #{row.targetRule,jdbcType=VARCHAR}, #{row.validFrom},
+         #{row.validTo}, #{row.totalQuota}, 0, #{row.redeemRule,jdbcType=VARCHAR}, 'DRAFT',
+         #{row.createdBy}, #{row.createdAt}, #{row.createdAt})
+    </insert>
+
+    <update id="updateActivityStatus">
+        UPDATE coupon_activity SET status = #{status}, updated_at = #{at} WHERE id = #{activityId}
+    </update>
+
+    <insert id="insertIssue" useGeneratedKeys="true" keyProperty="row.id" keyColumn="id">
+        INSERT INTO coupon_issue
+        (activity_id, user_id, coupon_code, face_value_snapshot, threshold_snapshot, valid_from, valid_to,
+         applicable_station_id_snapshot, target_member_level_snapshot, status, issued_at, issued_by)
+        VALUES
+        (#{row.activityId}, #{row.userId}, #{row.couponCode}, #{row.faceValueSnapshot}, #{row.thresholdSnapshot},
+         #{row.validFrom}, #{row.validTo}, #{row.applicableStationIdSnapshot,jdbcType=BIGINT},
+         #{row.targetMemberLevelSnapshot,jdbcType=VARCHAR}, 'UNUSED', #{row.issuedAt}, #{row.issuedBy})
+    </insert>
+
+    <update id="incrementIssuedCount">
+        UPDATE coupon_activity SET issued_count = issued_count + #{amount}, updated_at = #{at}
+        WHERE id = #{activityId} AND issued_count + #{amount} &lt;= total_quota
+    </update>
+
+    <insert id="insertRedemption" useGeneratedKeys="true" keyProperty="row.id" keyColumn="id">
+        INSERT INTO coupon_redemption
+        (issue_id, order_id, redeemed_amount, order_amount_snapshot, redeemed_at, redeemed_by)
+        VALUES (#{row.issueId}, #{row.orderId}, #{row.redeemedAmount}, #{row.orderAmount},
+                #{row.redeemedAt}, #{row.redeemedBy})
+    </insert>
+
+    <update id="markIssueUsed">UPDATE coupon_issue SET status = 'USED' WHERE id = #{issueId}</update>
+</mapper>

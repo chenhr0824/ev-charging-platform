@@ -10,3 +10,7 @@ application-local.properties
 application-local.yml
 application-local.yaml
 *.log
+
+# 设计与验收临时产物：不入库；截图作 PR 附件
+frontend/prototypes/
+frontend/screenshots/
