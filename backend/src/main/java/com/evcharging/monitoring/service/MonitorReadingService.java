@@ -43,7 +43,7 @@ public class MonitorReadingService {
     }
 
     @Transactional
-    public MonitorReading ingest(ReadingIngestRequest request) {
+    public MonitorReading ingest(ReadingIngestRequest request, com.evcharging.membership.dto.CurrentActor actor) {
         if (request.outputVoltageV() == null && request.outputCurrentA() == null
                 && request.powerKw() == null && request.moduleTempC() == null
                 && request.offlineDurationS() == null && request.faultCode() == null) {
@@ -92,7 +92,7 @@ public class MonitorReadingService {
         }
 
         if (rule != null) {
-            raiseOrExtendAlarm(pile, request.gunId(), rule, reading.getCollectedAt());
+            raiseOrExtendAlarm(pile, request.gunId(), rule, reading.getCollectedAt(), actor);
         }
         return reading;
     }
@@ -101,7 +101,8 @@ public class MonitorReadingService {
      * 无活动告警则建单；已有活动告警则不重复建单，
      * 若正在恢复观察则重置观察起点（观察中再次异常需重计时）。
      */
-    private void raiseOrExtendAlarm(PileHeartbeat pile, Long gunId, AlarmRule rule, LocalDateTime occurredAt) {
+    private void raiseOrExtendAlarm(PileHeartbeat pile, Long gunId, AlarmRule rule,
+                                     LocalDateTime occurredAt, com.evcharging.membership.dto.CurrentActor actor) {
         DeviceAlarm existing = alarmMapper.findActiveByKey(pile.getPileId(), gunId, rule.getAlarmCode());
         if (existing != null) {
             if (existing.getRecoveryCheckStartedAt() != null) {
@@ -132,6 +133,11 @@ public class MonitorReadingService {
         alarmService.writeEvent(alarm.getId(), "CREATED", null,
                 "采集上报故障码 " + rule.getAlarmCode() + "（桩 " + pile.getPileId()
                         + (gunId == null ? "" : "，枪 " + gunId) + "）");
+
+        // 规范 5 节：非 PILE_OFFLINE 的故障在活动生命周期阻断对应设备
+        if (!"PILE_OFFLINE".equals(rule.getAlarmCode())) {
+            refreshDevice(pile.getPileId(), gunId, actor, "MONITORING-ALARM-" + alarm.getId());
+        }
     }
 
     /**
@@ -139,6 +145,26 @@ public class MonitorReadingService {
      * 请求传 400 与库里读回的 400.00 会被判成不同内容，幂等失效。
      */
     /** 数值范围与表上的 CHECK 保持一致，提前返回 400 而不是让数据库报 409。 */
+    /** 调 A 重算设备可用性，使活动故障立即体现为 FAULT。 */
+    private void refreshDevice(Long pileId, Long gunId,
+                               com.evcharging.membership.dto.CurrentActor actor, String sourceEventId) {
+        if (actor == null) {
+            return;
+        }
+        com.evcharging.assets.security.AssetActor assetActor =
+                new com.evcharging.assets.security.AssetActor(
+                        actor.accountId(),
+                        new java.util.HashSet<>(actor.roles()),
+                        new java.util.HashSet<>(actor.permissions()),
+                        actor.allOperators(),
+                        new java.util.HashSet<>(actor.operatorIds()));
+        if (gunId != null) {
+            assetFacade.refreshAvailability(gunId, "MONITORING", sourceEventId, assetActor);
+        } else {
+            assetFacade.refreshPile(pileId, "MONITORING", sourceEventId, assetActor);
+        }
+    }
+
     private void validateRanges(ReadingIngestRequest r) {
         // 与 monitoring.sql 的 CHECK 对齐：电压/电流/功率非负，温度 -40~150
         checkRange("outputVoltageV", r.outputVoltageV(), 0, 1500);

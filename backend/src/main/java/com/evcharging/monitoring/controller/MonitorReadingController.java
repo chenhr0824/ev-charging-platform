@@ -56,9 +56,9 @@ public class MonitorReadingController {
 
     @PostMapping
     public ResponseEntity<ApiResponse<MonitorReading>> ingest(@Valid @RequestBody ReadingIngestRequest request) {
-        require(MANAGE);
+        CurrentActor actor = require(MANAGE);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(new ApiResponse<>("OK", "采集已入库", readingService.ingest(request)));
+                .body(new ApiResponse<>("OK", "采集已入库", readingService.ingest(request, actor)));
     }
 
     private CurrentActor require(String permission) {

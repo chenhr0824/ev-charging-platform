@@ -38,6 +38,14 @@ class WorkOrderServiceTest {
         return value == null || value.isBlank() ? fallback : value;
     }
 
+    /** 受派人身份（工单 11-20 的 assignee 是 41）。 */
+    private static final com.evcharging.membership.dto.CurrentActor ACTOR =
+            new com.evcharging.membership.dto.CurrentActor(
+                    41L, null, null,
+                    java.util.List.of("OPS"),
+                    java.util.List.of("monitoring:read", "monitoring:manage"),
+                    true, java.util.List.of());
+
     @Autowired
     private WorkOrderService workOrderService;
 
@@ -126,7 +134,7 @@ class WorkOrderServiceTest {
         workOrderService.repair(id, 41L, "已修复", null);
         workOrderService.verify(id, 41L, null);
         // 刚复核完，5 分钟观察期未满
-        assertThatThrownBy(() -> workOrderService.close(id, 41L, null))
+        assertThatThrownBy(() -> workOrderService.close(id, ACTOR, null))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("STATE_CONFLICT");
     }

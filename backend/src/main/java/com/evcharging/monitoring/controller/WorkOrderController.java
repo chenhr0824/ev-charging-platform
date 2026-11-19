@@ -95,9 +95,10 @@ public class WorkOrderController {
     @PostMapping("/{workOrderId}/close")
     public ApiResponse<MaintenanceWorkOrder> close(@PathVariable Long workOrderId,
                                                    @RequestBody(required = false) CommentRequest request) {
+        CurrentActor actor = require(MANAGE);
         String comment = request == null ? null : request.comment();
         return new ApiResponse<>("OK", "工单与告警已关闭",
-                workOrderService.close(workOrderId, require(MANAGE).accountId(), comment));
+                workOrderService.close(workOrderId, actor, comment));
     }
 
     @PostMapping("/{workOrderId}/cancel")

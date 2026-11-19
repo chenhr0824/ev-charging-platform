@@ -3,6 +3,7 @@ package com.evcharging.monitoring;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.evcharging.membership.dto.CurrentActor;
 import com.evcharging.monitoring.dto.PageResult;
 import com.evcharging.monitoring.dto.ReadingIngestRequest;
 import com.evcharging.monitoring.entity.DeviceAlarm;
@@ -12,6 +13,7 @@ import com.evcharging.monitoring.service.MonitorReadingService;
 import com.evcharging.monitoring.service.MonitoringException;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @SpringBootTest
 @Transactional
 class MonitorReadingServiceTest {
+
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("TEST_DB_URL",
@@ -37,11 +40,21 @@ class MonitorReadingServiceTest {
         return value == null || value.isBlank() ? fallback : value;
     }
 
+    /** 上报采集的登录账号，持有 monitoring:manage。 */
+    private static final CurrentActor ACTOR = new CurrentActor(
+            43L, null, null,
+            List.of("OPS"),
+            List.of("monitoring:read", "monitoring:manage"),
+            true, List.of());
+
     @Autowired
     private MonitorReadingService readingService;
 
     @Autowired
     private DeviceAlarmMapper alarmMapper;
+
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private ReadingIngestRequest reading(Long pileId, LocalDateTime at, String faultCode) {
         return new ReadingIngestRequest(pileId, null, at,
@@ -52,7 +65,7 @@ class MonitorReadingServiceTest {
     @Test
     void ingestPersistsAndIsQueryable() {
         LocalDateTime at = LocalDateTime.of(2027, 2, 1, 3, 0, 0);
-        MonitorReading saved = readingService.ingest(reading(1L, at, null));
+        MonitorReading saved = readingService.ingest(reading(1L, at, null), ACTOR);
         assertThat(saved.getId()).isNotNull();
         assertThat(saved.getPileId()).isEqualTo(1L);
 
@@ -65,14 +78,14 @@ class MonitorReadingServiceTest {
     void emptyReadingIsRejected() {
         ReadingIngestRequest empty = new ReadingIngestRequest(
                 1L, null, LocalDateTime.now(), null, null, null, null, null, null);
-        assertThatThrownBy(() -> readingService.ingest(empty))
+        assertThatThrownBy(() -> readingService.ingest(empty, ACTOR))
                 .isInstanceOf(MonitoringException.class)
                 .hasMessageContaining("测量值");
     }
 
     @Test
     void unknownPileIsRejected() {
-        assertThatThrownBy(() -> readingService.ingest(reading(9999L, LocalDateTime.now(), null)))
+        assertThatThrownBy(() -> readingService.ingest(reading(9999L, LocalDateTime.now(), null), ACTOR))
                 .isInstanceOf(MonitoringException.class)
                 .hasMessageContaining("充电桩不存在");
     }
@@ -80,7 +93,7 @@ class MonitorReadingServiceTest {
     @Test
     void unknownFaultCodeIsRejected() {
         assertThatThrownBy(() -> readingService.ingest(
-                reading(2L, LocalDateTime.of(2027, 2, 2, 1, 0, 0), "NO_SUCH_CODE")))
+                reading(2L, LocalDateTime.of(2027, 2, 2, 1, 0, 0), "NO_SUCH_CODE"), ACTOR))
                 .isInstanceOf(MonitoringException.class)
                 .hasMessageContaining("未知或已停用的故障码");
     }
@@ -90,7 +103,7 @@ class MonitorReadingServiceTest {
         String code = "TEMP_HIGH_02";
         assertThat(alarmMapper.findActiveByKey(2L, null, code)).isNull();
 
-        readingService.ingest(reading(2L, LocalDateTime.of(2027, 2, 3, 1, 0, 0), code));
+        readingService.ingest(reading(2L, LocalDateTime.of(2027, 2, 3, 1, 0, 0), code), ACTOR);
 
         DeviceAlarm alarm = alarmMapper.findActiveByKey(2L, null, code);
         assertThat(alarm).isNotNull();
@@ -102,8 +115,8 @@ class MonitorReadingServiceTest {
     @Test
     void repeatedFaultDoesNotCreateSecondAlarm() {
         String code = "TEMP_HIGH_03";
-        readingService.ingest(reading(3L, LocalDateTime.of(2027, 2, 4, 1, 0, 0), code));
-        readingService.ingest(reading(3L, LocalDateTime.of(2027, 2, 4, 1, 10, 0), code));
+        readingService.ingest(reading(3L, LocalDateTime.of(2027, 2, 4, 1, 0, 0), code), ACTOR);
+        readingService.ingest(reading(3L, LocalDateTime.of(2027, 2, 4, 1, 10, 0), code), ACTOR);
 
         long count = alarmMapper.findActiveList().stream()
                 .filter(a -> a.getPileId() == 3L && code.equals(a.getAlarmCode()))
@@ -114,21 +127,52 @@ class MonitorReadingServiceTest {
     @Test
     void duplicateSampleWithSameContentReturnsExisting() {
         LocalDateTime at = LocalDateTime.of(2027, 4, 1, 1, 0, 0);
-        MonitorReading first = readingService.ingest(reading(4L, at, null));
-        MonitorReading second = readingService.ingest(reading(4L, at, null));
+        MonitorReading first = readingService.ingest(reading(4L, at, null), ACTOR);
+        MonitorReading second = readingService.ingest(reading(4L, at, null), ACTOR);
         assertThat(second.getId()).isEqualTo(first.getId());
     }
 
     @Test
     void duplicateSampleWithDifferentContentIsRejected() {
         LocalDateTime at = LocalDateTime.of(2027, 4, 1, 2, 0, 0);
-        readingService.ingest(reading(4L, at, null));
+        readingService.ingest(reading(4L, at, null), ACTOR);
         ReadingIngestRequest different = new ReadingIngestRequest(4L, null, at,
                 new BigDecimal("380.00"), new BigDecimal("50.00"),
                 new BigDecimal("20.00"), new BigDecimal("36.00"), 0, null);
-        assertThatThrownBy(() -> readingService.ingest(different))
+        assertThatThrownBy(() -> readingService.ingest(different, ACTOR))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("READING_CONFLICT");
+    }
+
+    @Test
+    void gunLevelFaultMarksGunFaultButNotWholePile() {
+        String code = "TEMP_HIGH_05";
+        assertThat(jdbc.queryForObject("SELECT status FROM charging_gun WHERE id = 5", String.class))
+                .isEqualTo("IDLE");
+
+        // 枪级告警：gunId 非空
+        ReadingIngestRequest gunReading = new ReadingIngestRequest(5L, 5L,
+                LocalDateTime.of(2027, 5, 1, 1, 0, 0),
+                new BigDecimal("400.00"), new BigDecimal("50.00"),
+                new BigDecimal("20.00"), new BigDecimal("36.00"), 0, code);
+        readingService.ingest(gunReading, ACTOR);
+
+        // 规范 5 节：单枪故障阻断该枪；桩状态由 A 按心跳与桩级告警重算，
+        // 统一数据的 last_heartbeat_at 在未来，A 会判为 OFFLINE，故只断言枪
+        assertThat(jdbc.queryForObject("SELECT status FROM charging_gun WHERE id = 5", String.class))
+                .isEqualTo("FAULT");
+        assertThat(jdbc.queryForObject("SELECT status FROM charging_pile WHERE id = 5", String.class))
+                .isNotEqualTo("FAULT");
+    }
+
+    @Test
+    void pileLevelFaultMarksWholePile() {
+        String code = "TEMP_HIGH_06";
+        readingService.ingest(reading(6L, LocalDateTime.of(2027, 5, 2, 1, 0, 0), code), ACTOR);
+
+        // 桩级告警（gunId 为空）应让整桩与所有枪进入 FAULT
+        assertThat(jdbc.queryForObject("SELECT status FROM charging_pile WHERE id = 6", String.class))
+                .isEqualTo("FAULT");
     }
 
     @Test

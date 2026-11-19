@@ -31,15 +31,18 @@ public class WorkOrderService {
     private final DeviceAlarmMapper alarmMapper;
     private final WorkOrderEventMapper workOrderEventMapper;
     private final AlarmService alarmService;
+    private final com.evcharging.assets.service.facade.AssetFacade assetFacade;
 
     public WorkOrderService(MaintenanceWorkOrderMapper workOrderMapper,
                             DeviceAlarmMapper alarmMapper,
                             WorkOrderEventMapper workOrderEventMapper,
-                            AlarmService alarmService) {
+                            AlarmService alarmService,
+                            com.evcharging.assets.service.facade.AssetFacade assetFacade) {
         this.workOrderMapper = workOrderMapper;
         this.alarmMapper = alarmMapper;
         this.workOrderEventMapper = workOrderEventMapper;
         this.alarmService = alarmService;
+        this.assetFacade = assetFacade;
     }
 
     /** 派单：告警可从 OPEN/ACKNOWLEDGED 进入 PROCESSING，同一告警只允许一张活动工单。 */
@@ -150,7 +153,9 @@ public class WorkOrderService {
      * 因此这里校验告警已进入观察期并已满 recoveryCheckMinutes。
      */
     @Transactional
-    public MaintenanceWorkOrder close(Long workOrderId, Long actorAccountId, String comment) {
+    public MaintenanceWorkOrder close(Long workOrderId, com.evcharging.membership.dto.CurrentActor actor,
+                                      String comment) {
+        Long actorAccountId = actor.accountId();
         MaintenanceWorkOrder order = detail(workOrderId);
         assertActor(order, actorAccountId);
         if (!"VERIFIED".equals(order.getStatus())) {
@@ -189,6 +194,8 @@ public class WorkOrderService {
             }
             alarmService.writeEvent(alarm.getId(), "CLOSED", actorAccountId,
                     comment == null || comment.isBlank() ? "维修复核完成，告警关闭" : comment);
+            // 规范 5 节：关闭后经 A 重算可用性；仍有活动订单则由 A 恢复 OCCUPIED
+            refreshDevice(alarm, actor, "MONITORING-CLOSE-" + alarm.getId());
         }
         return workOrderMapper.findById(workOrderId);
     }
@@ -233,6 +240,23 @@ public class WorkOrderService {
         }
         writeWorkOrderEvent(workOrderId, targetStatus, expectStatus, targetStatus, actorAccountId, comment);
         return workOrderMapper.findById(workOrderId);
+    }
+
+    /** 调 A 重算设备可用性。桩级告警用 refreshPile，枪级用 refreshAvailability。 */
+    private void refreshDevice(DeviceAlarm alarm, com.evcharging.membership.dto.CurrentActor actor,
+                               String sourceEventId) {
+        com.evcharging.assets.security.AssetActor assetActor =
+                new com.evcharging.assets.security.AssetActor(
+                        actor.accountId(),
+                        new java.util.HashSet<>(actor.roles()),
+                        new java.util.HashSet<>(actor.permissions()),
+                        actor.allOperators(),
+                        new java.util.HashSet<>(actor.operatorIds()));
+        if (alarm.getGunId() != null) {
+            assetFacade.refreshAvailability(alarm.getGunId(), "MONITORING", sourceEventId, assetActor);
+        } else {
+            assetFacade.refreshPile(alarm.getPileId(), "MONITORING", sourceEventId, assetActor);
+        }
     }
 
     private void assertActor(MaintenanceWorkOrder order, Long actorAccountId) {
