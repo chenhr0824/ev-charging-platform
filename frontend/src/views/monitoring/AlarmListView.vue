@@ -132,9 +132,10 @@ onMounted(load)
     <ElInput v-model="assignee" placeholder="受派人账号" style="width: 120px" />
   </section>
 
+  <p v-if="loading" class="loading-tip" role="status">查询中…</p>
   <p v-if="message" :class="['tip', messageType]" role="status">{{ message }}</p>
 
-  <ElTable :data="rows" v-loading="loading" size="small" @row-click="openDetail">
+  <ElTable :data="rows" size="small" @row-click="openDetail">
     <ElTableColumn prop="id" label="ID" width="65" />
     <ElTableColumn prop="alarmCode" label="告警码" width="150" />
     <ElTableColumn label="等级" width="100">
@@ -197,6 +198,7 @@ onMounted(load)
 <style scoped>
 .toolbar { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
 .label { color: #5a7a75; font-size: .9rem; }
+.loading-tip { color: #5a7a75; }
 .tip.info { color: #1a8f6f; }
 .tip.error { color: #b4543a; }
 .tip.warning { color: #b8860b; }

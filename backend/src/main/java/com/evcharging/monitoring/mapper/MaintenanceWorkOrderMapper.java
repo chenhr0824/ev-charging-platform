@@ -1,6 +1,7 @@
 package com.evcharging.monitoring.mapper;
 
 import com.evcharging.monitoring.entity.MaintenanceWorkOrder;
+import java.time.LocalDateTime;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -16,23 +17,28 @@ public interface MaintenanceWorkOrderMapper {
     List<MaintenanceWorkOrder> findByAlarmId(@Param("alarmId") Long alarmId);
 
     List<MaintenanceWorkOrder> findPage(@Param("alarmId") Long alarmId,
-                                        @Param("assigneeId") Long assigneeId,
+                                        @Param("assigneeAccountId") Long assigneeAccountId,
                                         @Param("status") String status,
                                         @Param("offset") int offset,
                                         @Param("limit") int limit);
 
     long count(@Param("alarmId") Long alarmId,
-               @Param("assigneeId") Long assigneeId,
+               @Param("assigneeAccountId") Long assigneeAccountId,
                @Param("status") String status);
 
-    /** 按状态流转更新工单，同时写入对应时间节点。 */
+    /**
+     * 按状态流转更新工单，同时写对应时间节点。
+     * expectedStatus 是前置状态，用于防止并发或重放越过状态机；
+     * 返回 0 表示状态已被其它操作改变。
+     */
     int updateStatus(@Param("id") Long id,
+                     @Param("expectedStatus") String expectedStatus,
                      @Param("status") String status,
-                     @Param("acceptedAt") java.time.LocalDateTime acceptedAt,
-                     @Param("arrivedAt") java.time.LocalDateTime arrivedAt,
-                     @Param("repairedAt") java.time.LocalDateTime repairedAt,
-                     @Param("verifiedAt") java.time.LocalDateTime verifiedAt,
-                     @Param("closedAt") java.time.LocalDateTime closedAt,
+                     @Param("acceptedAt") LocalDateTime acceptedAt,
+                     @Param("arrivedAt") LocalDateTime arrivedAt,
+                     @Param("repairedAt") LocalDateTime repairedAt,
+                     @Param("verifiedAt") LocalDateTime verifiedAt,
+                     @Param("closedAt") LocalDateTime closedAt,
                      @Param("repairResult") String repairResult,
                      @Param("replacedParts") String replacedParts);
 

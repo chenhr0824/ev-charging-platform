@@ -30,10 +30,10 @@ public class MonitorReadingController {
 
     @GetMapping
     public ApiResponse<PageResult<MonitorReading>> page(
-            @RequestParam(required = false) Long pileId,
+            @RequestParam Long pileId,
             @RequestParam(required = false) Long gunId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize) {
         return new ApiResponse<>("OK", "成功", readingService.page(pileId, gunId, from, to, page, pageSize));

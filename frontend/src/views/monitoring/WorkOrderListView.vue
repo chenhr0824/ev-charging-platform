@@ -128,9 +128,10 @@ onMounted(load)
     <ElInput v-model="repairResult" placeholder="修复结果" style="width: 240px" />
   </section>
 
+  <p v-if="loading" class="loading-tip" role="status">查询中…</p>
   <p v-if="message" :class="['tip', messageType]" role="status">{{ message }}</p>
 
-  <ElTable :data="rows" v-loading="loading" size="small">
+  <ElTable :data="rows" size="small">
     <ElTableColumn prop="id" label="ID" width="65" />
     <ElTableColumn prop="workOrderNo" label="工单号" width="165" />
     <ElTableColumn prop="alarmId" label="告警" width="70" />
@@ -164,6 +165,7 @@ onMounted(load)
 .tip { }
 .tip.error { color: #b4543a; }
 .tip.warning { color: #b8860b; }
+.loading-tip { color: #5a7a75; }
 .tip.info { color: #1a8f6f; }
 .pager { margin-top: 1rem; display: flex; justify-content: flex-end; }
 </style>

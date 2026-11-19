@@ -4,13 +4,11 @@ import com.evcharging.monitoring.dto.PageResult;
 import com.evcharging.monitoring.entity.DeviceAlarm;
 import com.evcharging.monitoring.entity.MaintenanceWorkOrder;
 import com.evcharging.monitoring.entity.WorkOrderEvent;
-import com.evcharging.monitoring.mapper.AlarmEventMapper;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
 import com.evcharging.monitoring.mapper.MaintenanceWorkOrderMapper;
 import com.evcharging.monitoring.mapper.WorkOrderEventMapper;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,25 +18,27 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class WorkOrderService {
-    /** 角色码取自 D 的 database/seed/membership_rbac.sql。 */
-    private static final String ROLE_OPS = "OPS";
-    private static final String ROLE_ADMIN = "ADMIN";
+    /**
+     * 组内目前并存两套角色码：
+     * main 的 database/seed/membership.sql 用 OPS_ENGINEER / PLATFORM_ADMIN，
+     * D 的 feature/d-auth-rbac 分支用规范 2.2 的 OPS / ADMIN。
+     * 两套都认，待组里统一后收敛成一套。
+     */
+    private static final java.util.List<String> DISPATCH_ROLES = java.util.List.of("OPS", "OPS_ENGINEER");
+    private static final java.util.List<String> ADMIN_ROLES = java.util.List.of("ADMIN", "PLATFORM_ADMIN");
 
     private final MaintenanceWorkOrderMapper workOrderMapper;
     private final DeviceAlarmMapper alarmMapper;
     private final WorkOrderEventMapper workOrderEventMapper;
-    private final AlarmEventMapper alarmEventMapper;
     private final AlarmService alarmService;
 
     public WorkOrderService(MaintenanceWorkOrderMapper workOrderMapper,
                             DeviceAlarmMapper alarmMapper,
                             WorkOrderEventMapper workOrderEventMapper,
-                            AlarmEventMapper alarmEventMapper,
                             AlarmService alarmService) {
         this.workOrderMapper = workOrderMapper;
         this.alarmMapper = alarmMapper;
         this.workOrderEventMapper = workOrderEventMapper;
-        this.alarmEventMapper = alarmEventMapper;
         this.alarmService = alarmService;
     }
 
@@ -65,7 +65,12 @@ public class WorkOrderService {
         order.setAssigneeAccountId(assigneeAccountId);
         order.setAssignedAt(now);
         order.setStatus("ASSIGNED");
-        workOrderMapper.insert(order);
+        try {
+            workOrderMapper.insert(order);
+        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+            // 并发下两个请求同时派单，uk_work_order_active 兜底
+            throw MonitoringException.stateConflict("ACTIVE_WORK_ORDER_EXISTS", "该告警已存在活动工单");
+        }
 
         writeWorkOrderEvent(order.getId(), "CREATED", null, "ASSIGNED", actorAccountId,
                 "创建工单并派单给账号 " + assigneeAccountId);
@@ -166,14 +171,22 @@ public class WorkOrderService {
         }
 
         LocalDateTime now = LocalDateTime.now();
-        workOrderMapper.updateStatus(workOrderId, "CLOSED", null, null, null, null, now, null, null);
+        if (workOrderMapper.updateStatus(workOrderId, "VERIFIED", "CLOSED",
+                null, null, null, null, now, null, null) == 0) {
+            throw MonitoringException.stateConflict("工单关闭失败，状态已变化");
+        }
         writeWorkOrderEvent(workOrderId, "CLOSED", "VERIFIED", "CLOSED", actorAccountId, comment);
 
         if (alarm != null) {
-            if (!"RECOVERED".equals(alarm.getStatus())) {
-                alarmMapper.markRecovered(alarm.getId(), alarm.getRecoveryCheckStartedAt(), now);
+            if (!"RECOVERED".equals(alarm.getStatus())
+                    && alarmMapper.markRecovered(alarm.getId(), alarm.getRecoveryCheckStartedAt(), now) == 0) {
+                throw MonitoringException.stateConflict(
+                        "告警无法置为已恢复，当前状态：" + alarm.getStatus());
             }
-            alarmMapper.close(alarm.getId(), now);
+            if (alarmMapper.close(alarm.getId(), now) == 0) {
+                throw MonitoringException.stateConflict(
+                        "告警关闭失败，状态未处于 RECOVERED：" + alarm.getStatus());
+            }
             alarmService.writeEvent(alarm.getId(), "CLOSED", actorAccountId,
                     comment == null || comment.isBlank() ? "维修复核完成，告警关闭" : comment);
         }
@@ -191,7 +204,10 @@ public class WorkOrderService {
         if (reason == null || reason.isBlank()) {
             throw MonitoringException.invalid("取消必须填写 reason");
         }
-        workOrderMapper.updateStatus(workOrderId, "CANCELLED", null, null, null, null, null, null, null);
+        if (workOrderMapper.updateStatus(workOrderId, order.getStatus(), "CANCELLED",
+                null, null, null, null, null, null, null) == 0) {
+            throw MonitoringException.stateConflict("工单取消失败，状态已变化");
+        }
         writeWorkOrderEvent(workOrderId, "REMARK", order.getStatus(), "CANCELLED", actorAccountId, reason);
         return workOrderMapper.findById(workOrderId);
     }
@@ -210,8 +226,11 @@ public class WorkOrderService {
         LocalDateTime arrived = "ARRIVED".equals(targetStatus) ? now : null;
         LocalDateTime repaired = "REPAIRED".equals(targetStatus) ? now : null;
         LocalDateTime verified = "VERIFIED".equals(targetStatus) ? now : null;
-        workOrderMapper.updateStatus(workOrderId, targetStatus, accepted, arrived, repaired,
-                verified, null, repairResult, replacedParts);
+        if (workOrderMapper.updateStatus(workOrderId, expectStatus, targetStatus, accepted, arrived,
+                repaired, verified, null, repairResult, replacedParts) == 0) {
+            throw MonitoringException.stateConflict(
+                    "工单状态已被其它操作改变，当前期望：" + expectStatus);
+        }
         writeWorkOrderEvent(workOrderId, targetStatus, expectStatus, targetStatus, actorAccountId, comment);
         return workOrderMapper.findById(workOrderId);
     }
@@ -223,8 +242,8 @@ public class WorkOrderService {
         if (actorAccountId.equals(order.getAssigneeAccountId())) {
             return;
         }
-        // ADMIN 角色由 D 配置；未配置时不额外放行，避免绕过受派人限制
-        if (roleConfigured(ROLE_ADMIN) && workOrderMapper.countAccountRole(actorAccountId, ROLE_ADMIN) > 0) {
+        // 管理员放行；未配置管理员角色时不额外放行，避免绕过受派人限制
+        if (hasAnyRole(actorAccountId, ADMIN_ROLES)) {
             return;
         }
         throw MonitoringException.forbidden("只有受派人或管理员可以执行该维修动作");
@@ -240,14 +259,30 @@ public class WorkOrderService {
         if (actorAccountId == null) {
             throw MonitoringException.forbidden("缺少操作人身份");
         }
-        if (!roleConfigured(ROLE_OPS) && !roleConfigured(ROLE_ADMIN)) {
+        if (!anyRoleConfigured(DISPATCH_ROLES) && !anyRoleConfigured(ADMIN_ROLES)) {
             return;
         }
-        boolean allowed = workOrderMapper.countAccountRole(actorAccountId, ROLE_OPS) > 0
-                || workOrderMapper.countAccountRole(actorAccountId, ROLE_ADMIN) > 0;
-        if (!allowed) {
+        if (!hasAnyRole(actorAccountId, DISPATCH_ROLES) && !hasAnyRole(actorAccountId, ADMIN_ROLES)) {
             throw MonitoringException.forbidden("派单需要 OPS 或 ADMIN 角色");
         }
+    }
+
+    private boolean hasAnyRole(Long accountId, java.util.List<String> roleCodes) {
+        for (String code : roleCodes) {
+            if (roleConfigured(code) && workOrderMapper.countAccountRole(accountId, code) > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean anyRoleConfigured(java.util.List<String> roleCodes) {
+        for (String code : roleCodes) {
+            if (roleConfigured(code)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 受派人只需是可用的后台账号，不要求特定角色。 */
@@ -261,8 +296,9 @@ public class WorkOrderService {
     }
 
     private String nextWorkOrderNo(LocalDateTime now) {
-        return "WO" + now.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
-                + String.format("%03d", (int) (Math.random() * 1000));
+        // 毫秒级时间戳 + 2 位随机，避免秒级 + 3 位随机在高并发下撞唯一键
+        return "WO" + now.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS"))
+                + String.format("%02d", (int) (Math.random() * 100));
     }
 
     private void writeWorkOrderEvent(Long workOrderId, String type, String from, String to,

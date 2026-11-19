@@ -23,7 +23,8 @@ public class HeartbeatService {
 
     @Transactional
     public Map<String, Object> record(Long pileId) {
-        PileHeartbeat pile = pileMapper.findById(pileId);
+        // 锁设备后重读，避免与离线扫描并发判断同一时刻的心跳
+        PileHeartbeat pile = pileMapper.findForUpdate(pileId);
         if (pile == null) {
             throw MonitoringException.notFound("充电桩不存在：" + pileId);
         }

@@ -12,14 +12,11 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class MonitoringSummaryService {
-    private final MonitorReadingService readingService;
     private final MonitoringSummaryMapper summaryMapper;
     private final DeviceAlarmMapper alarmMapper;
 
-    public MonitoringSummaryService(MonitorReadingService readingService,
-                                    MonitoringSummaryMapper summaryMapper,
+    public MonitoringSummaryService(MonitoringSummaryMapper summaryMapper,
                                     DeviceAlarmMapper alarmMapper) {
-        this.readingService = readingService;
         this.summaryMapper = summaryMapper;
         this.alarmMapper = alarmMapper;
     }
@@ -35,10 +32,10 @@ public class MonitoringSummaryService {
         long alarmCount = alarmMapper.countInRange(stationId, from, to, false, false);
         long openAlarmCount = alarmMapper.countInRange(stationId, from, to, true, false);
         long overdueAlarmCount = alarmMapper.countInRange(stationId, from, to, false, true);
-        long activeWorkOrderCount = summaryMapper.countWorkOrders(stationId, from, to, null)
-                - summaryMapper.countWorkOrders(stationId, from, to, "CLOSED")
-                - summaryMapper.countWorkOrders(stationId, from, to, "CANCELLED");
         long closedWorkOrderCount = summaryMapper.countWorkOrders(stationId, from, to, "CLOSED");
+        long cancelledWorkOrderCount = summaryMapper.countWorkOrders(stationId, from, to, "CANCELLED");
+        long allWorkOrders = summaryMapper.countWorkOrders(stationId, from, to, null);
+        long activeWorkOrderCount = allWorkOrders - closedWorkOrderCount - cancelledWorkOrderCount;
         return new MonitoringSummary(readingCount, alarmCount, openAlarmCount,
                 overdueAlarmCount, activeWorkOrderCount, closedWorkOrderCount);
     }

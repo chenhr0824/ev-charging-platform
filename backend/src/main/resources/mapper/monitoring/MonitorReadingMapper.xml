@@ -35,8 +35,23 @@
          ORDER BY collected_at DESC, id DESC LIMIT 1
     </select>
 
+    <!--
+      每桩每枪的最新一条。原实现查 v_pile_latest_reading 视图，
+      但视图属于 database/objects 下的可选对象，未安装时接口会 500，
+      因此改为自洽的子查询。视图仍保留作查询演示。
+    -->
     <select id="findPileLatestAll" resultType="com.evcharging.monitoring.entity.MonitorReading">
-        SELECT * FROM v_pile_latest_reading
+        SELECT r.*
+          FROM monitor_reading r
+          JOIN (
+                SELECT pile_id, gun_key, MAX(collected_at) AS latest_at
+                  FROM monitor_reading
+                 GROUP BY pile_id, gun_key
+               ) m
+            ON m.pile_id = r.pile_id
+           AND m.gun_key = r.gun_key
+           AND m.latest_at = r.collected_at
+         ORDER BY r.pile_id, r.gun_key
     </select>
 
     <sql id="pageWhere">

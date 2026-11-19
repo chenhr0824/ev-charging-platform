@@ -130,6 +130,21 @@ class AlarmScanSchedulerTest {
     }
 
     @Test
+    void escalationDoesNotRepeatWithinSameWindow() {
+        // 同一轮扫描之后立即再扫，不能因为 occurred_at 早已过期就把级别一路抬高
+        LocalDateTime now = LocalDateTime.now();
+        jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
+                + "acknowledged_at = NULL, escalation_level = 0, escalated_at = NULL WHERE id = 16",
+                now.minusMinutes(40), now.minusMinutes(30));
+        scheduler.scanOverdue();
+        int afterFirst = alarmMapper.findById(16L).getEscalationLevel();
+        assertThat(afterFirst).isEqualTo(1);
+
+        scheduler.scanOverdue();
+        assertThat(alarmMapper.findById(16L).getEscalationLevel()).isEqualTo(afterFirst);
+    }
+
+    @Test
     void recoveryScanClosesObservationThatElapsed() {
         // 造一条 PROCESSING 且观察期满的告警
         // chk_alarm_ack_time 要求 PROCESSING 必须有 acknowledged_at

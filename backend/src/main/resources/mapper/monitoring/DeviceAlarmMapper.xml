@@ -98,7 +98,10 @@
          WHERE id = #{id} AND status = 'OPEN'
     </update>
 
-    <!-- 规范 5 节：升级按 escalateAfterMinutes 计时，不是响应截止时间 -->
+    <!--
+      规范 5 节：升级按 escalateAfterMinutes 计时，不是响应截止时间。
+      已升级过的必须再等一个 escalate 窗口，否则 30 秒一次的扫描会把级别无限抬高。
+    -->
     <select id="findOverdue" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
         SELECT a.*
           FROM device_alarm a
@@ -106,6 +109,8 @@
          WHERE a.status = 'OPEN'
            AND a.acknowledged_at IS NULL
            AND DATE_ADD(a.occurred_at, INTERVAL r.escalate_after_minutes MINUTE) &lt;= #{now}
+           AND (a.escalated_at IS NULL
+                OR DATE_ADD(a.escalated_at, INTERVAL r.escalate_after_minutes MINUTE) &lt;= #{now})
          ORDER BY a.occurred_at
     </select>
 

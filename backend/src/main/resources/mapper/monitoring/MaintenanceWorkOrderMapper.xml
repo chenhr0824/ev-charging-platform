@@ -27,7 +27,7 @@
     <sql id="pageWhere">
         <where>
             <if test="alarmId != null">AND alarm_id = #{alarmId}</if>
-            <if test="assigneeId != null">AND assignee_account_id = #{assigneeId}</if>
+            <if test="assigneeAccountId != null">AND assignee_account_id = #{assigneeAccountId}</if>
             <if test="status != null and status != ''">AND status = #{status}</if>
         </where>
     </sql>
@@ -58,6 +58,7 @@
             <if test="replacedParts != null">replaced_parts = #{replacedParts},</if>
         </set>
          WHERE id = #{id}
+           AND status = #{expectedStatus}
     </update>
 
     <select id="countAccountRole" resultType="int">

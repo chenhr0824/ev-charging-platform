@@ -46,6 +46,8 @@ public class MonitorReadingService {
                 && request.offlineDurationS() == null && request.faultCode() == null) {
             throw MonitoringException.invalid("采集记录至少要包含一项测量值或故障码");
         }
+        validateRanges(request);
+
         PileHeartbeat pile = pileMapper.findById(request.pileId());
         if (pile == null) {
             throw MonitoringException.notFound("充电桩不存在：" + request.pileId());
@@ -101,7 +103,7 @@ public class MonitorReadingService {
         if (existing != null) {
             if (existing.getRecoveryCheckStartedAt() != null) {
                 alarmMapper.resetRecoveryCheck(existing.getId());
-                alarmService.writeEvent(existing.getId(), "RECOVERY_CHECK_RESET", null,
+                alarmService.writeEvent(existing.getId(), "REMARK", null,
                         "恢复观察期间再次上报故障，观察计时重新开始");
             }
             return;
@@ -118,26 +120,61 @@ public class MonitorReadingService {
         alarm.setRecoveryCheckMinutes(rule.getRecoveryCheckMinutes());
         alarm.setStatus("OPEN");
         alarm.setEscalationLevel(0);
-        alarmMapper.insert(alarm);
+        try {
+            alarmMapper.insert(alarm);
+        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+            // 并发下另一请求已建同键告警，视为已存在，不打断本次采集
+            return;
+        }
         alarmService.writeEvent(alarm.getId(), "CREATED", null,
                 "采集上报故障码 " + rule.getAlarmCode() + "（桩 " + pile.getPileId()
                         + (gunId == null ? "" : "，枪 " + gunId) + "）");
     }
 
+    /**
+     * 判重按数值比较，不能直接用 BigDecimal.equals —— 它比较 scale，
+     * 请求传 400 与库里读回的 400.00 会被判成不同内容，幂等失效。
+     */
+    /** 数值范围与表上的 CHECK 保持一致，提前返回 400 而不是让数据库报 409。 */
+    private void validateRanges(ReadingIngestRequest r) {
+        // 与 monitoring.sql 的 CHECK 对齐：电压/电流/功率非负，温度 -40~150
+        checkRange("outputVoltageV", r.outputVoltageV(), 0, 1500);
+        checkRange("outputCurrentA", r.outputCurrentA(), 0, 1000);
+        checkRange("powerKw", r.powerKw(), 0, 1500);
+        checkRange("moduleTempC", r.moduleTempC(), -40, 150);
+        if (r.offlineDurationS() != null && r.offlineDurationS() < 0) {
+            throw MonitoringException.invalid("offlineDurationS 不能为负");
+        }
+    }
+
+    private void checkRange(String field, java.math.BigDecimal value,
+                            double min, double max) {
+        if (value == null) {
+            return;
+        }
+        double v = value.doubleValue();
+        if (v < min || v > max) {
+            throw MonitoringException.invalid(field + " 超出允许范围 " + min + " ~ " + max);
+        }
+    }
+
     private boolean sameSample(MonitorReading a, MonitorReading b) {
-        return java.util.Objects.equals(a.getOutputVoltageV(), b.getOutputVoltageV())
-                && java.util.Objects.equals(a.getOutputCurrentA(), b.getOutputCurrentA())
-                && java.util.Objects.equals(a.getPowerKw(), b.getPowerKw())
-                && java.util.Objects.equals(a.getModuleTempC(), b.getModuleTempC())
+        return sameDecimal(a.getOutputVoltageV(), b.getOutputVoltageV())
+                && sameDecimal(a.getOutputCurrentA(), b.getOutputCurrentA())
+                && sameDecimal(a.getPowerKw(), b.getPowerKw())
+                && sameDecimal(a.getModuleTempC(), b.getModuleTempC())
                 && java.util.Objects.equals(a.getOfflineDurationS(), b.getOfflineDurationS())
                 && java.util.Objects.equals(a.getFaultCode(), b.getFaultCode());
     }
 
-    private void verifyGunBelongsToPile(Long pileId, Long gunId) {
-        PileHeartbeat pile = pileMapper.findById(pileId);
-        if (pile == null) {
-            throw MonitoringException.notFound("充电桩不存在：" + pileId);
+    private boolean sameDecimal(java.math.BigDecimal a, java.math.BigDecimal b) {
+        if (a == null || b == null) {
+            return a == b;
         }
+        return a.compareTo(b) == 0;
+    }
+
+    private void verifyGunBelongsToPile(Long pileId, Long gunId) {
         if (pileMapper.countGunOfPile(pileId, gunId) == 0) {
             throw MonitoringException.invalid("枪 " + gunId + " 不属于桩 " + pileId);
         }

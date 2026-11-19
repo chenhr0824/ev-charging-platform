@@ -41,6 +41,18 @@ public class AlarmRuleService {
             throw MonitoringException.stateConflict("ALARM_RULE_EXISTS",
                     "告警码已存在：" + rule.getAlarmCode());
         }
+        if (rule.getResponseMinutes() == null || rule.getResponseMinutes() <= 0) {
+            throw MonitoringException.invalid("responseMinutes 必须为正整数");
+        }
+        if (rule.getEscalateAfterMinutes() == null || rule.getEscalateAfterMinutes() <= 0) {
+            throw MonitoringException.invalid("escalateAfterMinutes 必须为正整数");
+        }
+        if (rule.getRecoveryCheckMinutes() == null || rule.getRecoveryCheckMinutes() <= 0) {
+            throw MonitoringException.invalid("recoveryCheckMinutes 必须为正整数");
+        }
+        if (rule.getOfflineThresholdSeconds() != null && rule.getOfflineThresholdSeconds() <= 0) {
+            throw MonitoringException.invalid("offlineThresholdSeconds 必须为正整数或留空");
+        }
         if (rule.getEnabled() == null) {
             rule.setEnabled(Boolean.TRUE);
         }
