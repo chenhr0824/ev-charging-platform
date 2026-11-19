@@ -26,17 +26,20 @@ public class MonitorReadingService {
     private final DeviceAlarmMapper alarmMapper;
     private final PileHeartbeatMapper pileMapper;
     private final AlarmService alarmService;
+    private final com.evcharging.assets.service.facade.AssetFacade assetFacade;
 
     public MonitorReadingService(MonitorReadingMapper readingMapper,
                                  AlarmRuleMapper ruleMapper,
                                  DeviceAlarmMapper alarmMapper,
                                  PileHeartbeatMapper pileMapper,
-                                 AlarmService alarmService) {
+                                 AlarmService alarmService,
+                                 com.evcharging.assets.service.facade.AssetFacade assetFacade) {
         this.readingMapper = readingMapper;
         this.ruleMapper = ruleMapper;
         this.alarmMapper = alarmMapper;
         this.pileMapper = pileMapper;
         this.alarmService = alarmService;
+        this.assetFacade = assetFacade;
     }
 
     @Transactional
@@ -174,8 +177,10 @@ public class MonitorReadingService {
         return a.compareTo(b) == 0;
     }
 
+    /** 规范 5 节：采集验证枪属于桩；设备上下文由 A 提供。 */
     private void verifyGunBelongsToPile(Long pileId, Long gunId) {
-        if (pileMapper.countGunOfPile(pileId, gunId) == 0) {
+        com.evcharging.assets.dto.DeviceContext context = assetFacade.lockDeviceContext(pileId, gunId);
+        if (context == null || !context.gunIds().contains(gunId)) {
             throw MonitoringException.invalid("枪 " + gunId + " 不属于桩 " + pileId);
         }
     }

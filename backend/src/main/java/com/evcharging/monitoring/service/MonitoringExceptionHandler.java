@@ -4,6 +4,8 @@ import com.evcharging.common.ApiResponse;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -16,6 +18,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
  * 目标是把 Spring 默认错误体统一成 {code,message,data}，并给出稳定错误码。
  */
 @RestControllerAdvice(basePackages = "com.evcharging.monitoring")
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class MonitoringExceptionHandler {
 
     @ExceptionHandler(MonitoringException.class)

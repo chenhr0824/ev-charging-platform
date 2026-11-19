@@ -1,6 +1,8 @@
 package com.evcharging.monitoring.controller;
 
 import com.evcharging.common.ApiResponse;
+import com.evcharging.membership.dto.CurrentActor;
+import com.evcharging.membership.service.facade.IdentityFacade;
 import com.evcharging.monitoring.dto.PageResult;
 import com.evcharging.monitoring.entity.AlarmRule;
 import com.evcharging.monitoring.service.AlarmRuleService;
@@ -17,10 +19,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/alarm-rules")
 public class AlarmRuleController {
-    private final AlarmRuleService ruleService;
+    private static final String READ = "monitoring:read";
+    private static final String MANAGE = "monitoring:manage";
 
-    public AlarmRuleController(AlarmRuleService ruleService) {
+    private final AlarmRuleService ruleService;
+    private final IdentityFacade identityFacade;
+
+    public AlarmRuleController(AlarmRuleService ruleService, IdentityFacade identityFacade) {
         this.ruleService = ruleService;
+        this.identityFacade = identityFacade;
     }
 
     @GetMapping
@@ -28,12 +35,20 @@ public class AlarmRuleController {
                                                    @RequestParam(required = false) String alarmLevel,
                                                    @RequestParam(defaultValue = "1") int page,
                                                    @RequestParam(defaultValue = "20") int pageSize) {
+        require(READ);
         return new ApiResponse<>("OK", "成功", ruleService.page(enabled, alarmLevel, page, pageSize));
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<AlarmRule>> create(@Valid @RequestBody AlarmRule rule) {
+        require(MANAGE);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("OK", "规则已创建", ruleService.create(rule)));
+    }
+
+    private CurrentActor require(String permission) {
+        CurrentActor actor = identityFacade.currentActor();
+        identityFacade.requirePermission(actor, permission, null);
+        return actor;
     }
 }

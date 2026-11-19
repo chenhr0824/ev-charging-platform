@@ -1,6 +1,8 @@
 package com.evcharging.monitoring.controller;
 
 import com.evcharging.common.ApiResponse;
+import com.evcharging.membership.dto.CurrentActor;
+import com.evcharging.membership.service.facade.IdentityFacade;
 import com.evcharging.monitoring.dto.PageResult;
 import com.evcharging.monitoring.dto.ReadingIngestRequest;
 import com.evcharging.monitoring.entity.MonitorReading;
@@ -22,10 +24,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/monitor-readings")
 public class MonitorReadingController {
-    private final MonitorReadingService readingService;
+    private static final String READ = "monitoring:read";
+    private static final String MANAGE = "monitoring:manage";
 
-    public MonitorReadingController(MonitorReadingService readingService) {
+    private final MonitorReadingService readingService;
+    private final IdentityFacade identityFacade;
+
+    public MonitorReadingController(MonitorReadingService readingService,
+                                    IdentityFacade identityFacade) {
         this.readingService = readingService;
+        this.identityFacade = identityFacade;
     }
 
     @GetMapping
@@ -36,17 +44,26 @@ public class MonitorReadingController {
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize) {
+        require(READ);
         return new ApiResponse<>("OK", "成功", readingService.page(pileId, gunId, from, to, page, pageSize));
     }
 
     @GetMapping("/latest")
     public ApiResponse<List<MonitorReading>> latest() {
+        require(READ);
         return new ApiResponse<>("OK", "成功", readingService.latestAll());
     }
 
     @PostMapping
     public ResponseEntity<ApiResponse<MonitorReading>> ingest(@Valid @RequestBody ReadingIngestRequest request) {
+        require(MANAGE);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("OK", "采集已入库", readingService.ingest(request)));
+    }
+
+    private CurrentActor require(String permission) {
+        CurrentActor actor = identityFacade.currentActor();
+        identityFacade.requirePermission(actor, permission, null);
+        return actor;
     }
 }

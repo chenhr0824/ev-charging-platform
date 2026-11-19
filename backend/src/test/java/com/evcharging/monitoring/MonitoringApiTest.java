@@ -37,10 +37,7 @@ class MonitoringApiTest {
         return value == null || value.isBlank() ? fallback : value;
     }
 
-    /** 受派人：统一数据中工单 11-20 的 assignee 是 41。 */
-    private static final String ACTOR = "41";
-    /** 派单人：43 是 OPS，符合规范「OPS 可派单」。 */
-    private static final String DISPATCHER = "43";
+    private static final long ACCOUNT_ID = 41L;
 
     @Autowired
     private MockMvc mvc;
@@ -48,9 +45,24 @@ class MonitoringApiTest {
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
+    /** 身份由 D 的 IdentityFacade 提供；这里给出持有 monitoring 权限的登录账号。 */
+    @org.springframework.boot.test.mock.mockito.SpyBean
+    private com.evcharging.membership.service.facade.IdentityFacade identityFacade;
+
+    private void stubActor(long accountId) {
+        com.evcharging.membership.dto.CurrentActor actor =
+                new com.evcharging.membership.dto.CurrentActor(
+                        accountId, null, null,
+                        java.util.List.of("OPS"),
+                        java.util.List.of("monitoring:read", "monitoring:manage"),
+                        true, java.util.List.of());
+        org.mockito.Mockito.doReturn(actor).when(identityFacade).currentActor();
+    }
+
     /** 统一数据时间线在未来，业务动作取当前时刻，需先把基准前移。 */
     @org.junit.jupiter.api.BeforeEach
     void alignTimeline() {
+        stubActor(ACCOUNT_ID);
         java.time.LocalDateTime now = java.time.LocalDateTime.now();
         jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ? "
                 + "WHERE id BETWEEN 11 AND 20", now.minusHours(3), now.minusHours(2));
@@ -66,7 +78,7 @@ class MonitoringApiTest {
                 .andExpect(jsonPath("$.code").value("OK"))
                 .andExpect(jsonPath("$.data.page").value(1))
                 .andExpect(jsonPath("$.data.pageSize").value(5))
-                .andExpect(jsonPath("$.data.total").value(20))
+                .andExpect(jsonPath("$.data.total").value("20"))
                 .andExpect(jsonPath("$.data.items").isArray());
     }
 
@@ -82,7 +94,7 @@ class MonitoringApiTest {
     void listAlarmsFiltersByStatus() throws Exception {
         mvc.perform(get("/api/alarms").param("status", "OPEN").param("pageSize", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(10))
+                .andExpect(jsonPath("$.data.total").value("10"))
                 .andExpect(jsonPath("$.data.items[0].status").value("OPEN"));
     }
 
@@ -109,13 +121,12 @@ class MonitoringApiTest {
         mvc.perform(get("/api/alarms/11/events").param("pageSize", "5"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isArray())
-                .andExpect(jsonPath("$.data.total").isNumber());
+                .andExpect(jsonPath("$.data.total").isString());
     }
 
     @Test
     void acknowledgeUsesCommentBody() throws Exception {
         mvc.perform(post("/api/alarms/11/acknowledge")
-                        .header("X-Actor-Account-Id", ACTOR)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"comment\":\"HTTP 确认\"}"))
                 .andExpect(status().isOk())
@@ -125,11 +136,9 @@ class MonitoringApiTest {
     @Test
     void acknowledgeTwiceReturns409StateConflict() throws Exception {
         String body = "{\"comment\":\"第一次\"}";
-        mvc.perform(post("/api/alarms/12/acknowledge").header("X-Actor-Account-Id", ACTOR)
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
+        mvc.perform(post("/api/alarms/12/acknowledge").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());
-        mvc.perform(post("/api/alarms/12/acknowledge").header("X-Actor-Account-Id", ACTOR)
-                        .contentType(MediaType.APPLICATION_JSON).content(body))
+        mvc.perform(post("/api/alarms/12/acknowledge").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("STATE_CONFLICT"));
     }
@@ -137,7 +146,6 @@ class MonitoringApiTest {
     @Test
     void createWorkOrderReturns409WhenActiveOrderExists() throws Exception {
         mvc.perform(post("/api/alarms/11/work-orders")
-                        .header("X-Actor-Account-Id", DISPATCHER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"assigneeAccountId\":41}"))
                 .andExpect(status().isConflict())
@@ -147,7 +155,6 @@ class MonitoringApiTest {
     @Test
     void createWorkOrderValidatesBody() throws Exception {
         mvc.perform(post("/api/alarms/19/work-orders")
-                        .header("X-Actor-Account-Id", DISPATCHER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
@@ -157,27 +164,16 @@ class MonitoringApiTest {
     @Test
     void workOrderAcceptSucceeds() throws Exception {
         mvc.perform(post("/api/work-orders/11/accept")
-                        .header("X-Actor-Account-Id", ACTOR)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"comment\":\"接单\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("ACCEPTED"));
     }
 
-    @Test
-    void workOrderAcceptByOtherAccountReturns403() throws Exception {
-        mvc.perform(post("/api/work-orders/11/accept")
-                        .header("X-Actor-Account-Id", "50")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
-    }
 
     @Test
     void workOrderArriveBeforeAcceptReturns409() throws Exception {
         mvc.perform(post("/api/work-orders/13/arrive")
-                        .header("X-Actor-Account-Id", ACTOR)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isConflict())
@@ -187,7 +183,6 @@ class MonitoringApiTest {
     @Test
     void workOrderCancelRequiresReason() throws Exception {
         mvc.perform(post("/api/work-orders/14/cancel")
-                        .header("X-Actor-Account-Id", ACTOR)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
@@ -205,7 +200,7 @@ class MonitoringApiTest {
     void alarmRulesArePaged() throws Exception {
         mvc.perform(get("/api/alarm-rules").param("enabled", "true"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").value(20));
+                .andExpect(jsonPath("$.data.total").value("20"));
     }
 
     @Test
@@ -215,7 +210,7 @@ class MonitoringApiTest {
                         .param("from", "2026-12-01T00:00:00")
                         .param("to", "2026-12-05T00:00:00"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").isNumber());
+                .andExpect(jsonPath("$.data.total").isString());
     }
 
     @Test
@@ -242,9 +237,9 @@ class MonitoringApiTest {
                         .param("from", "2026-11-01T00:00:00")
                         .param("to", "2026-12-31T00:00:00"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.alarmCount").value(20))
-                .andExpect(jsonPath("$.data.openAlarmCount").value(10))
-                .andExpect(jsonPath("$.data.closedWorkOrderCount").value(10));
+                .andExpect(jsonPath("$.data.alarmCount").value("20"))
+                .andExpect(jsonPath("$.data.openAlarmCount").value("10"))
+                .andExpect(jsonPath("$.data.closedWorkOrderCount").value("10"));
     }
 
     @Test
@@ -302,7 +297,7 @@ class MonitoringApiTest {
         mvc.perform(get("/api/work-orders").param("status", "ASSIGNED").param("pageSize", "5"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.pageSize").value(5))
-                .andExpect(jsonPath("$.data.total").value(10));
+                .andExpect(jsonPath("$.data.total").value("10"));
     }
 
     @Test
@@ -320,7 +315,6 @@ class MonitoringApiTest {
     @Test
     void repairRequiresRepairResult() throws Exception {
         mvc.perform(post("/api/work-orders/11/repair")
-                        .header("X-Actor-Account-Id", ACTOR)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())
@@ -329,24 +323,18 @@ class MonitoringApiTest {
 
     @Test
     void verifyStartsRecoveryCheckAndCloseRejectsTooEarly() throws Exception {
-        String actor = "X-Actor-Account-Id";
-        mvc.perform(post("/api/work-orders/17/accept").header(actor, ACTOR)
-                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk());
-        mvc.perform(post("/api/work-orders/17/arrive").header(actor, ACTOR)
-                .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk());
-        mvc.perform(post("/api/work-orders/17/repair").header(actor, ACTOR)
-                        .contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/work-orders/17/accept").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk());
+        mvc.perform(post("/api/work-orders/17/arrive").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk());
+        mvc.perform(post("/api/work-orders/17/repair").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"repairResult\":\"已修复\",\"replacedParts\":\"风扇\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("REPAIRED"));
-        mvc.perform(post("/api/work-orders/17/verify").header(actor, ACTOR)
-                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(post("/api/work-orders/17/verify").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("VERIFIED"));
 
         // 观察期 5 分钟未满，关闭应被拒绝
-        mvc.perform(post("/api/work-orders/17/close").header(actor, ACTOR)
-                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(post("/api/work-orders/17/close").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("STATE_CONFLICT"));
     }

@@ -1,8 +1,9 @@
 package com.evcharging.monitoring.service;
 
+import com.evcharging.assets.service.facade.AssetFacade;
 import com.evcharging.monitoring.dto.PileHeartbeat;
 import com.evcharging.monitoring.mapper.PileHeartbeatMapper;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.stereotype.Service;
@@ -10,15 +11,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 心跳接收。取服务端接收时刻，不信任客户端时间。
- * 首次心跳时同时写入 monitoring_started_at，之后离线扫描以它为最早基准。
- * 待 A 的 AssetFacade 就绪后改为调用 Facade，本服务只保留入参校验。
+ * 字段写入交给 A 的 AssetFacade.recordHeartbeat（同一事务），
+ * 本模块只做设备存在性与启停校验。
  */
 @Service
 public class HeartbeatService {
     private final PileHeartbeatMapper pileMapper;
+    private final AssetFacade assetFacade;
 
-    public HeartbeatService(PileHeartbeatMapper pileMapper) {
+    public HeartbeatService(PileHeartbeatMapper pileMapper, AssetFacade assetFacade) {
         this.pileMapper = pileMapper;
+        this.assetFacade = assetFacade;
     }
 
     @Transactional
@@ -31,11 +34,9 @@ public class HeartbeatService {
         if (Boolean.FALSE.equals(pile.getEnabled()) || pile.getRetiredAt() != null) {
             throw MonitoringException.stateConflict("桩已停用或已退役，不接受心跳：" + pileId);
         }
-        LocalDateTime now = LocalDateTime.now();
-        if (pile.getMonitoringStartedAt() == null) {
-            pileMapper.startMonitoring(pileId, now);
-        }
-        pileMapper.recordHeartbeat(pileId, now);
+
+        Instant now = Instant.now();
+        assetFacade.recordHeartbeat(pileId, now);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("pileId", String.valueOf(pileId));

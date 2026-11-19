@@ -1,6 +1,8 @@
 package com.evcharging.monitoring.controller;
 
 import com.evcharging.common.ApiResponse;
+import com.evcharging.membership.dto.CurrentActor;
+import com.evcharging.membership.service.facade.IdentityFacade;
 import com.evcharging.monitoring.dto.MonitoringSummary;
 import com.evcharging.monitoring.service.MonitoringSummaryService;
 import java.time.LocalDateTime;
@@ -13,10 +15,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/monitoring")
 public class MonitoringSummaryController {
-    private final MonitoringSummaryService summaryService;
+    private static final String READ = "monitoring:read";
 
-    public MonitoringSummaryController(MonitoringSummaryService summaryService) {
+    private final MonitoringSummaryService summaryService;
+    private final IdentityFacade identityFacade;
+
+    public MonitoringSummaryController(MonitoringSummaryService summaryService,
+                                       IdentityFacade identityFacade) {
         this.summaryService = summaryService;
+        this.identityFacade = identityFacade;
     }
 
     @GetMapping("/summary")
@@ -24,6 +31,8 @@ public class MonitoringSummaryController {
             @RequestParam(required = false) Long stationId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
+        CurrentActor actor = identityFacade.currentActor();
+        identityFacade.requirePermission(actor, READ, null);
         return new ApiResponse<>("OK", "成功", summaryService.build(stationId, from, to));
     }
 }
