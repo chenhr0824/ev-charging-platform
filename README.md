@@ -242,3 +242,8 @@ Content-Type: application/json
 
 - 项目说明、环境准备及本地启动的组织方式参考 [Spring PetClinic](https://github.com/spring-projects/spring-petclinic#readme)。
 - 功能分支、Pull Request、评审和合并的流程参考 [GitHub Flow](https://docs.github.com/en/get-started/using-github/github-flow)。分支名、目录和接口示例由本组按课设需要约定。
+
+
+## 本地 A＋D 联调版
+
+A后端已接入D真实身份服务，执行结果和启动步骤见 docs/assets/A-D联调结果.md。演示RBAC补齐ADMIN的assets:write权限，与统一接口规范保持一致。
