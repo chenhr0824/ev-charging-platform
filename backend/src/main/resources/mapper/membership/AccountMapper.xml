@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.security.AccountMapper">
+    <sql id="accountColumns">
+        id, username, password_hash, status, failed_login_count, locked_until
+    </sql>
+
+    <select id="findByUsername" resultType="com.evcharging.security.AccountMapper$AccountRow">
+        SELECT <include refid="accountColumns"/> FROM sys_account WHERE username = #{username}
+    </select>
+
+    <select id="findByUsernameForUpdate" resultType="com.evcharging.security.AccountMapper$AccountRow">
+        SELECT <include refid="accountColumns"/> FROM sys_account WHERE username = #{username} FOR UPDATE
+    </select>
+
+    <select id="findIdentity" resultType="com.evcharging.security.AccountMapper$IdentityGrant">
+        SELECT a.account_type, m.id AS member_user_id, COALESCE(f.id, m.fleet_id) AS fleet_id,
+               r.role_code, p.permission_code
+        FROM sys_account a
+        LEFT JOIN member_user m ON m.account_id = a.id AND a.account_type = 'OWNER'
+        LEFT JOIN fleet f ON f.account_id = a.id AND a.account_type = 'FLEET'
+        LEFT JOIN sys_user_role ur ON ur.account_id = a.id
+        LEFT JOIN sys_role r ON r.id = ur.role_id AND r.status = 'ACTIVE'
+        LEFT JOIN sys_role_permission rp ON rp.role_id = r.id
+        LEFT JOIN sys_permission p ON p.id = rp.permission_id AND p.permission_code NOT LIKE 'test:action:%'
+        WHERE a.id = #{accountId} AND a.status = 'ACTIVE'
+          AND (a.locked_until IS NULL OR a.locked_until &lt;= #{now})
+        ORDER BY r.role_code, p.permission_code
+    </select>
+
+    <update id="updateFailure">
+        UPDATE sys_account SET failed_login_count = #{count}, locked_until = #{lockedUntil,jdbcType=TIMESTAMP}
+        WHERE id = #{accountId}
+    </update>
+
+    <update id="updateSuccess">
+        UPDATE sys_account SET failed_login_count = 0, locked_until = NULL, last_login_at = #{now}
+        WHERE id = #{accountId} AND status = 'ACTIVE'
+          AND (locked_until IS NULL OR locked_until &lt;= #{now})
+    </update>
+</mapper>

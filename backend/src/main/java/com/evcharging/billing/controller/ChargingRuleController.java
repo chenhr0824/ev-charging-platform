@@ -11,7 +11,6 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -33,7 +32,7 @@ public class ChargingRuleController {
 
     @GetMapping("/api/charging-rules")
     public ApiResponse<PageResult<BillingViews.ChargingRule>> list(
-            @AuthenticationPrincipal CurrentActor actor,
+            @BillingActor CurrentActor actor,
             @RequestParam(required = false) Long stationId,
             @RequestParam(required = false) String timeType,
             @RequestParam(required = false) OffsetDateTime effectiveAt,
@@ -45,7 +44,7 @@ public class ChargingRuleController {
 
     @PostMapping("/api/charging-rules")
     public ResponseEntity<ApiResponse<BillingViews.ChargingRule>> create(
-            @AuthenticationPrincipal CurrentActor actor,
+            @BillingActor CurrentActor actor,
             @Valid @RequestBody BillingRequests.CreateRule request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("OK", "规则已创建", ruleService.create(actor, request)));

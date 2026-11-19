@@ -6,9 +6,7 @@ spring:
     hikari:
       connection-timeout: 3000
       initialization-fail-timeout: -1
-      # 库内 DATETIME 统一存 UTC；MySQL 服务器默认 SYSTEM 时区（本机为 Asia/Shanghai），
-      # 若会话时区不设 UTC，DEFAULT CURRENT_TIMESTAMP 会把本地时间写入 UTC 列。
-      connection-init-sql: SET time_zone = '+00:00'
+      connection-init-sql: "SET time_zone = '+00:00'"
 mybatis:
   mapper-locations: classpath*:mapper/**/*.xml
   configuration:
@@ -18,3 +16,8 @@ server:
   servlet:
     session:
       timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${SESSION_COOKIE_SECURE:false}

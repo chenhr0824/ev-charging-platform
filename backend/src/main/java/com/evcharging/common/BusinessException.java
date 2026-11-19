@@ -23,6 +23,10 @@ public class BusinessException extends RuntimeException {
         return status;
     }
 
+    public static BusinessException invalid(String message) {
+        return validation(message);
+    }
+
     public static BusinessException validation(String message) {
         return new BusinessException(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", message);
     }

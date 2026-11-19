@@ -1,0 +1,13 @@
+ev-charging:
+  membership:
+    demo-recharge-enabled: true
+  security:
+    operator-scopes:
+      41:
+        all-operators: true
+      42:
+        operator-ids: [1]
+      43:
+        operator-ids: [1]
+      44:
+        all-operators: true

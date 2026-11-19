@@ -11,7 +11,6 @@ import jakarta.validation.Valid;
 import java.time.OffsetDateTime;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,7 +30,7 @@ public class ChargingOrderController {
 
     @PostMapping("/api/orders")
     public ResponseEntity<ApiResponse<BillingViews.Order>> start(
-            @AuthenticationPrincipal CurrentActor actor,
+            @BillingActor CurrentActor actor,
             @Valid @RequestBody BillingRequests.StartOrder request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("OK", "充电已开始", orderService.start(actor, request)));
@@ -39,7 +38,7 @@ public class ChargingOrderController {
 
     @GetMapping("/api/orders")
     public ApiResponse<PageResult<BillingViews.Order>> list(
-            @AuthenticationPrincipal CurrentActor actor,
+            @BillingActor CurrentActor actor,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Long stationId,
             @RequestParam(required = false) OffsetDateTime from,
@@ -51,20 +50,20 @@ public class ChargingOrderController {
     }
 
     @GetMapping("/api/orders/{orderId}")
-    public ApiResponse<BillingViews.Order> get(@AuthenticationPrincipal CurrentActor actor,
+    public ApiResponse<BillingViews.Order> get(@BillingActor CurrentActor actor,
                                                 @PathVariable long orderId) {
         return new ApiResponse<>("OK", "成功", orderService.get(actor, orderId));
     }
 
     @PostMapping("/api/orders/{orderId}/stop")
-    public ApiResponse<BillingViews.Order> stop(@AuthenticationPrincipal CurrentActor actor,
+    public ApiResponse<BillingViews.Order> stop(@BillingActor CurrentActor actor,
                                                  @PathVariable long orderId,
                                                  @RequestBody(required = false) BillingRequests.StopOrder request) {
         return new ApiResponse<>("OK", "充电已结束", orderService.stop(actor, orderId, request));
     }
 
     @PostMapping("/api/orders/{orderId}/cancel")
-    public ApiResponse<BillingViews.Order> cancel(@AuthenticationPrincipal CurrentActor actor,
+    public ApiResponse<BillingViews.Order> cancel(@BillingActor CurrentActor actor,
                                                    @PathVariable long orderId,
                                                    @Valid @RequestBody BillingRequests.CancelOrder request) {
         return new ApiResponse<>("OK", "订单已取消", orderService.cancel(actor, orderId, request));
@@ -72,7 +71,7 @@ public class ChargingOrderController {
 
     @GetMapping("/api/orders/{orderId}/billing-details")
     public ApiResponse<PageResult<BillingViews.BillingSegment>> billingDetails(
-            @AuthenticationPrincipal CurrentActor actor, @PathVariable long orderId,
+            @BillingActor CurrentActor actor, @PathVariable long orderId,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer pageSize) {
         return new ApiResponse<>("OK", "成功",
@@ -81,7 +80,7 @@ public class ChargingOrderController {
 
     @PostMapping("/api/orders/{orderId}/payments")
     public ResponseEntity<ApiResponse<BillingViews.Payment>> pay(
-            @AuthenticationPrincipal CurrentActor actor, @PathVariable long orderId,
+            @BillingActor CurrentActor actor, @PathVariable long orderId,
             @Valid @RequestBody BillingRequests.Payment request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("OK", "支付成功", paymentService.pay(actor, orderId, request)));
@@ -89,7 +88,7 @@ public class ChargingOrderController {
 
     @GetMapping("/api/orders/{orderId}/payments")
     public ApiResponse<PageResult<BillingViews.Payment>> payments(
-            @AuthenticationPrincipal CurrentActor actor, @PathVariable long orderId,
+            @BillingActor CurrentActor actor, @PathVariable long orderId,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer pageSize) {
         return new ApiResponse<>("OK", "成功",
@@ -98,7 +97,7 @@ public class ChargingOrderController {
 
     @GetMapping("/api/orders/{orderId}/refunds")
     public ApiResponse<PageResult<BillingViews.Refund>> refunds(
-            @AuthenticationPrincipal CurrentActor actor, @PathVariable long orderId,
+            @BillingActor CurrentActor actor, @PathVariable long orderId,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) Integer page,
             @RequestParam(required = false) Integer pageSize) {
@@ -107,7 +106,7 @@ public class ChargingOrderController {
     }
 
     @PostMapping("/api/orders/{orderId}/review")
-    public ApiResponse<BillingViews.Order> review(@AuthenticationPrincipal CurrentActor actor,
+    public ApiResponse<BillingViews.Order> review(@BillingActor CurrentActor actor,
                                                    @PathVariable long orderId,
                                                    @Valid @RequestBody BillingRequests.Review request) {
         return new ApiResponse<>("OK", "审核完成", orderService.review(actor, orderId, request));
