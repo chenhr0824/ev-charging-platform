@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.billing.mapper.ChargingOrderMapper">
+
+    <sql id="columns">
+        id, order_no, user_id, vehicle_id, gun_id, station_id_snapshot, operator_id_snapshot,
+        fleet_id_snapshot, quota_period_start, quota_reserved_amount, start_time, end_time,
+        energy_kwh, start_soc, end_soc, status, total_amount, discount_amount, payable_amount,
+        created_at, updated_at
+    </sql>
+
+    <sql id="filters">
+        <where>
+            <if test="status != null">AND status = #{status}</if>
+            <if test="stationId != null">AND station_id_snapshot = #{stationId}</if>
+            <if test="from != null">AND start_time &gt;= #{from}</if>
+            <if test="to != null">AND start_time &lt; #{to}</if>
+            <if test="userId != null">AND user_id = #{userId}</if>
+            <if test="operatorId != null">AND operator_id_snapshot = #{operatorId}</if>
+            <if test="operatorIds != null">
+                AND operator_id_snapshot IN
+                <foreach collection="operatorIds" item="value" open="(" separator="," close=")">
+                    #{value}
+                </foreach>
+            </if>
+        </where>
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO charging_order (
+            order_no, user_id, vehicle_id, gun_id, station_id_snapshot, operator_id_snapshot,
+            fleet_id_snapshot, quota_period_start, quota_reserved_amount, start_time, end_time,
+            energy_kwh, start_soc, end_soc, status, total_amount, discount_amount, payable_amount
+        ) VALUES (
+            #{orderNo}, #{userId}, #{vehicleId}, #{gunId}, #{stationIdSnapshot}, #{operatorIdSnapshot},
+            #{fleetIdSnapshot}, #{quotaPeriodStart}, #{quotaReservedAmount}, #{startTime}, #{endTime},
+            #{energyKwh}, #{startSoc}, #{endSoc}, #{status}, #{totalAmount}, #{discountAmount}, #{payableAmount}
+        )
+    </insert>
+
+    <select id="selectById" resultType="com.evcharging.billing.entity.ChargingOrder">
+        SELECT <include refid="columns"/> FROM charging_order WHERE id = #{id}
+    </select>
+
+    <select id="selectByIdForUpdate" resultType="com.evcharging.billing.entity.ChargingOrder">
+        SELECT <include refid="columns"/> FROM charging_order WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="selectPage" resultType="com.evcharging.billing.entity.ChargingOrder">
+        SELECT <include refid="columns"/>
+        FROM charging_order
+        <include refid="filters"/>
+        ORDER BY start_time DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countPage" resultType="long">
+        SELECT COUNT(*) FROM charging_order
+        <include refid="filters"/>
+    </select>
+
+    <update id="updateAfterStop">
+        UPDATE charging_order
+        SET end_time = #{endTime},
+            energy_kwh = #{energyKwh},
+            status = #{status},
+            total_amount = #{totalAmount},
+            discount_amount = #{discountAmount},
+            payable_amount = #{payableAmount}
+        WHERE id = #{id}
+    </update>
+
+    <update id="updateStatus">
+        UPDATE charging_order SET status = #{status} WHERE id = #{id}
+    </update>
+
+    <sql id="periodCandidateWhere">
+        WHERE o.operator_id_snapshot = #{operatorId}
+        <if test="stationId != null">AND o.station_id_snapshot = #{stationId}</if>
+        AND (
+            (o.end_time &gt;= #{from} AND o.end_time &lt; #{to})
+            OR EXISTS (SELECT 1 FROM payment_record p
+                       WHERE p.order_id = o.id AND p.paid_at &gt;= #{from} AND p.paid_at &lt; #{to})
+            OR EXISTS (SELECT 1 FROM payment_refund r
+                       WHERE r.order_id = o.id AND r.status = 'SUCCEEDED'
+                         AND r.completed_at &gt;= #{from} AND r.completed_at &lt; #{to})
+        )
+    </sql>
+
+    <select id="selectPeriodCandidates" resultType="com.evcharging.billing.entity.ChargingOrder">
+        SELECT <include refid="columns"/>
+        FROM charging_order o
+        <include refid="periodCandidateWhere"/>
+        ORDER BY o.id ASC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countPeriodCandidates" resultType="long">
+        SELECT COUNT(*)
+        FROM charging_order o
+        <include refid="periodCandidateWhere"/>
+    </select>
+
+</mapper>

@@ -13,7 +13,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:bootstrap;MODE=MySQL",
         "spring.datasource.username=sa",
-        "spring.datasource.password="
+        "spring.datasource.password=",
+        "spring.datasource.hikari.connection-init-sql=SET TIME ZONE '+00:00'"
 })
 @AutoConfigureMockMvc
 class BootstrapIntegrationTest {

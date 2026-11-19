@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.membership.mapper.WalletMapper">
+    <select id="lockMemberStatus" resultType="string">
+        SELECT status FROM member_user WHERE id = #{userId} FOR UPDATE
+    </select>
+
+    <select id="account" resultType="com.evcharging.membership.mapper.WalletMapper$AccountRow">
+        SELECT id, user_id, balance, frozen_amount, version, status
+        FROM member_account WHERE user_id = #{userId}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+
+    <sql id="transactionColumns">
+        id, account_id, biz_type, idempotency_key, amount, balance_after, order_id,
+        payment_id, payment_refund_id, external_txn_no, remark, created_at
+    </sql>
+
+    <select id="findByKey" resultType="com.evcharging.membership.mapper.WalletMapper$TransactionRow">
+        SELECT <include refid="transactionColumns"/>
+        FROM account_transaction WHERE idempotency_key = #{key}
+    </select>
+
+    <select id="findByPayment" resultType="com.evcharging.membership.mapper.WalletMapper$TransactionRow">
+        SELECT <include refid="transactionColumns"/>
+        FROM account_transaction WHERE payment_id = #{paymentId} AND biz_type = 'PAYMENT'
+    </select>
+
+    <select id="findByRefund" resultType="com.evcharging.membership.mapper.WalletMapper$TransactionRow">
+        SELECT <include refid="transactionColumns"/>
+        FROM account_transaction WHERE payment_refund_id = #{refundId}
+    </select>
+
+    <select id="findPaymentAmount" resultType="java.math.BigDecimal">
+        SELECT p.amount FROM payment_record p JOIN charging_order o ON o.id = p.order_id
+        WHERE p.id = #{paymentId} AND p.order_id = #{orderId} AND o.user_id = #{userId}
+          AND p.payment_channel = 'BALANCE'
+    </select>
+
+    <select id="findRefundAmount" resultType="java.math.BigDecimal">
+        SELECT r.amount FROM payment_refund r
+        JOIN payment_record p ON p.id = r.payment_id AND p.order_id = r.order_id
+        JOIN charging_order o ON o.id = p.order_id
+        WHERE r.id = #{refundId} AND r.payment_id = #{paymentId} AND r.order_id = #{orderId}
+          AND o.user_id = #{userId} AND p.payment_channel = 'BALANCE' AND r.status = 'SUCCEEDED'
+    </select>
+
+    <update id="updateBalance">
+        UPDATE member_account SET balance = #{balance}, version = version + 1, updated_at = #{at}
+        WHERE id = #{accountId}
+    </update>
+
+    <insert id="insert">
+        INSERT INTO account_transaction
+            (account_id, biz_type, idempotency_key, amount, balance_after, order_id, payment_id,
+             payment_refund_id, external_txn_no, remark, created_at)
+        VALUES (#{accountId}, #{bizType}, #{idempotencyKey}, #{amount}, #{balanceAfter},
+                #{orderId,jdbcType=BIGINT}, #{paymentId,jdbcType=BIGINT}, #{paymentRefundId,jdbcType=BIGINT},
+                #{externalTxnNo,jdbcType=VARCHAR}, #{remark,jdbcType=VARCHAR}, #{createdAt})
+    </insert>
+
+    <sql id="transactionFilter">
+        WHERE account_id = #{accountId}
+        <if test="bizType != null">AND biz_type = #{bizType}</if>
+        <if test="from != null">AND created_at &gt;= #{from}</if>
+        <if test="to != null">AND created_at &lt; #{to}</if>
+    </sql>
+
+    <select id="transactionCount" resultType="long">
+        SELECT COUNT(*) FROM account_transaction <include refid="transactionFilter"/>
+    </select>
+
+    <select id="transactions" resultType="com.evcharging.membership.mapper.WalletMapper$TransactionRow">
+        SELECT <include refid="transactionColumns"/> FROM account_transaction
+        <include refid="transactionFilter"/>
+        ORDER BY created_at DESC, id DESC LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+</mapper>
