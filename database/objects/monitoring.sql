@@ -140,6 +140,7 @@ GROUP BY a.id, a.alarm_code, a.alarm_level, a.status;
 
 DROP PROCEDURE IF EXISTS sp_acknowledge_alarm;
 DROP PROCEDURE IF EXISTS sp_assign_work_order;
+DROP PROCEDURE IF EXISTS sp_start_recovery_check;
 
 DELIMITER $$
 
@@ -274,6 +275,54 @@ BEGIN
   COMMIT;
 END$$
 
+
+-- ---------------------------------------------------------------------
+-- sp_start_recovery_check：工单复核通过后开始恢复观察
+--   校验告警处于 PROCESSING，写入观察起点，追加 RECOVERY_CHECK_STARTED 事件
+-- ---------------------------------------------------------------------
+CREATE PROCEDURE sp_start_recovery_check(
+  IN  p_alarm_id         BIGINT UNSIGNED,
+  IN  p_actor_account_id BIGINT UNSIGNED
+)
+BEGIN
+  DECLARE v_status    VARCHAR(20) DEFAULT NULL;
+  DECLARE v_check_min INT DEFAULT NULL;
+
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    RESIGNAL;
+  END;
+
+  START TRANSACTION;
+
+  BEGIN
+    DECLARE CONTINUE HANDLER FOR NOT FOUND SET v_status = NULL;
+    SELECT status, recovery_check_minutes INTO v_status, v_check_min
+      FROM device_alarm
+     WHERE id = p_alarm_id
+       FOR UPDATE;
+  END;
+
+  IF v_status IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '告警不存在';
+  END IF;
+
+  IF v_status <> 'PROCESSING' THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '只有 PROCESSING 状态的告警可以开始恢复观察';
+  END IF;
+
+  UPDATE device_alarm
+     SET recovery_check_started_at = UTC_TIMESTAMP(3)
+   WHERE id = p_alarm_id;
+
+  INSERT INTO alarm_event (alarm_id, event_type, actor_account_id, event_at, content)
+  VALUES (p_alarm_id, 'RECOVERY_CHECK_STARTED', p_actor_account_id, UTC_TIMESTAMP(3),
+          CONCAT('工单复核通过，开始 ', v_check_min, ' 分钟恢复观察'));
+
+  COMMIT;
+END$$
+
 DELIMITER ;
 
 -- ---------------------------------------------------------------------
@@ -317,6 +366,6 @@ DELIMITER ;
 -- 对象清单
 --   视图   v_active_alarm_detail / v_alarm_sla_overdue / v_work_order_timeline
 --          v_pile_latest_reading / v_alarm_work_order_summary
---   过程   sp_acknowledge_alarm / sp_assign_work_order
+--   过程   sp_acknowledge_alarm / sp_assign_work_order / sp_start_recovery_check
 --   触发器 trg_work_order_status_event
 -- =====================================================================
