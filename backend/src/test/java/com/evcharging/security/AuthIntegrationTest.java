@@ -98,6 +98,16 @@ class AuthIntegrationTest {
     }
 
     @Test
+    void settlementOnlyAccountCannotReadBillingWithItsMembershipSession() throws Exception {
+        var token = csrf();
+        login(token, "demo_staff_02", PASSWORD).andExpect(status().isOk());
+        mvc.perform(get("/api/billing/summary").session(token.session())
+                        .param("from", "2026-10-01T00:00:00Z")
+                        .param("to", "2026-11-01T00:00:00Z"))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
+    @Test
     void failedLoginIsGenericAndLocksAfterFiveAttempts() throws Exception {
         var sessionAndToken = csrf();
         for (int attempt = 0; attempt < 5; attempt++) {
