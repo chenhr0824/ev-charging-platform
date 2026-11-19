@@ -37,7 +37,10 @@ class MonitoringApiTest {
         return value == null || value.isBlank() ? fallback : value;
     }
 
+    /** 受派人：统一数据中工单 11-20 的 assignee 是 41。 */
     private static final String ACTOR = "41";
+    /** 派单人：43 是 OPS，符合规范「OPS 可派单」。 */
+    private static final String DISPATCHER = "43";
 
     @Autowired
     private MockMvc mvc;
@@ -134,7 +137,7 @@ class MonitoringApiTest {
     @Test
     void createWorkOrderReturns409WhenActiveOrderExists() throws Exception {
         mvc.perform(post("/api/alarms/11/work-orders")
-                        .header("X-Actor-Account-Id", ACTOR)
+                        .header("X-Actor-Account-Id", DISPATCHER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"assigneeAccountId\":41}"))
                 .andExpect(status().isConflict())
@@ -144,7 +147,7 @@ class MonitoringApiTest {
     @Test
     void createWorkOrderValidatesBody() throws Exception {
         mvc.perform(post("/api/alarms/19/work-orders")
-                        .header("X-Actor-Account-Id", ACTOR)
+                        .header("X-Actor-Account-Id", DISPATCHER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest())

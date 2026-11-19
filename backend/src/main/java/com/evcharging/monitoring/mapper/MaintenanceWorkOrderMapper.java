@@ -39,6 +39,9 @@ public interface MaintenanceWorkOrderMapper {
     /** 校验账号是否持有指定角色（D 模块的表）。 */
     int countAccountRole(@Param("accountId") Long accountId, @Param("roleCode") String roleCode);
 
+    /** 受派人账号存在且状态为 ACTIVE。 */
+    int countActiveAccount(@Param("accountId") Long accountId);
+
     /** 判断某个角色码是否已在 sys_role 中配置；未配置时相关校验降级跳过。 */
     int existsRoleCode(@Param("roleCode") String roleCode);
 

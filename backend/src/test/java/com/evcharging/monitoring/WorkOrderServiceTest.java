@@ -151,16 +151,40 @@ class WorkOrderServiceTest {
 
     @Test
     void assignRejectsAlarmThatAlreadyHasActiveOrder() {
-        assertThatThrownBy(() -> workOrderService.assign(11L, 41L, 41L))
+        assertThatThrownBy(() -> workOrderService.assign(11L, 41L, 43L))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("ACTIVE_WORK_ORDER_EXISTS");
     }
 
     @Test
     void assignRejectsClosedAlarm() {
-        assertThatThrownBy(() -> workOrderService.assign(1L, 41L, 41L))
+        assertThatThrownBy(() -> workOrderService.assign(1L, 41L, 43L))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("STATE_CONFLICT");
+    }
+
+    @Test
+    void assignRequiresOpsOrAdminDispatcher() {
+        // 先取消现有工单，释放活动唯一键，让告警 19 可以再次派单
+        workOrderService.cancel(19L, 41L, "释放用于派单测试");
+
+        // 41 是 FINANCE_PLATFORM，没有 OPS/ADMIN，不能派单
+        assertThatThrownBy(() -> workOrderService.assign(19L, 41L, 41L))
+                .isInstanceOf(MonitoringException.class)
+                .extracting("code").isEqualTo("FORBIDDEN");
+
+        // 43 是 OPS，可以派单
+        MaintenanceWorkOrder created = workOrderService.assign(19L, 41L, 43L);
+        assertThat(created.getStatus()).isEqualTo("ASSIGNED");
+        assertThat(created.getAssigneeAccountId()).isEqualTo(41L);
+    }
+
+    @Test
+    void assignRejectsUnknownAssignee() {
+        workOrderService.cancel(20L, 41L, "释放用于派单测试");
+        assertThatThrownBy(() -> workOrderService.assign(20L, 9999L, 43L))
+                .isInstanceOf(MonitoringException.class)
+                .extracting("code").isEqualTo("VALIDATION_ERROR");
     }
 
     @Test

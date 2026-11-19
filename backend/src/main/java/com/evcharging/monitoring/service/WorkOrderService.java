@@ -20,7 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class WorkOrderService {
-    private static final String ROLE_OPS_ENGINEER = "OPS_ENGINEER";
+    /** 角色码取自 D 的 database/seed/membership_rbac.sql。 */
+    private static final String ROLE_OPS = "OPS";
     private static final String ROLE_ADMIN = "ADMIN";
 
     private final MaintenanceWorkOrderMapper workOrderMapper;
@@ -54,7 +55,8 @@ public class WorkOrderService {
         if (workOrderMapper.findActiveByAlarmId(alarmId) != null) {
             throw MonitoringException.stateConflict("ACTIVE_WORK_ORDER_EXISTS", "该告警已存在活动工单");
         }
-        verifyAssigneeRole(assigneeAccountId);
+        verifyDispatcher(actorAccountId);
+        verifyAssigneeExists(assigneeAccountId);
 
         LocalDateTime now = LocalDateTime.now();
         MaintenanceWorkOrder order = new MaintenanceWorkOrder();
@@ -233,13 +235,28 @@ public class WorkOrderService {
         return workOrderMapper.existsRoleCode(roleCode) > 0;
     }
 
-    /** 受派人须持有 OPS_ENGINEER；D 的角色表不存在时跳过，便于独立测试库运行。 */
-    private void verifyAssigneeRole(Long assigneeAccountId) {
-        if (!roleConfigured(ROLE_OPS_ENGINEER)) {
+    /** 规范 5 节：OPS 可派单；ADMIN 亦可。角色未配置时降级跳过。 */
+    private void verifyDispatcher(Long actorAccountId) {
+        if (actorAccountId == null) {
+            throw MonitoringException.forbidden("缺少操作人身份");
+        }
+        if (!roleConfigured(ROLE_OPS) && !roleConfigured(ROLE_ADMIN)) {
             return;
         }
-        if (workOrderMapper.countAccountRole(assigneeAccountId, ROLE_OPS_ENGINEER) == 0) {
-            throw MonitoringException.forbidden("受派人不具备 " + ROLE_OPS_ENGINEER + " 角色或角色已停用");
+        boolean allowed = workOrderMapper.countAccountRole(actorAccountId, ROLE_OPS) > 0
+                || workOrderMapper.countAccountRole(actorAccountId, ROLE_ADMIN) > 0;
+        if (!allowed) {
+            throw MonitoringException.forbidden("派单需要 OPS 或 ADMIN 角色");
+        }
+    }
+
+    /** 受派人只需是可用的后台账号，不要求特定角色。 */
+    private void verifyAssigneeExists(Long assigneeAccountId) {
+        if (assigneeAccountId == null) {
+            throw MonitoringException.invalid("assigneeAccountId 不能为空");
+        }
+        if (workOrderMapper.countActiveAccount(assigneeAccountId) == 0) {
+            throw MonitoringException.invalid("受派人账号不存在或已停用：" + assigneeAccountId);
         }
     }
 
