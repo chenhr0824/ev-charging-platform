@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.billing.mapper.PaymentRefundMapper">
+
+    <sql id="columns">
+        id, refund_no, idempotency_key, order_id, payment_id, transaction_no, amount, status,
+        requested_at, completed_at, reason, created_at, updated_at
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO payment_refund (
+            refund_no, idempotency_key, order_id, payment_id, transaction_no, amount, status,
+            requested_at, completed_at, reason
+        ) VALUES (
+            #{refundNo}, #{idempotencyKey}, #{orderId}, #{paymentId}, #{transactionNo}, #{amount},
+            #{status}, #{requestedAt}, #{completedAt}, #{reason}
+        )
+    </insert>
+
+    <select id="selectByIdempotencyKey" resultType="com.evcharging.billing.entity.PaymentRefund">
+        SELECT <include refid="columns"/> FROM payment_refund WHERE idempotency_key = #{idempotencyKey}
+    </select>
+
+    <select id="selectByIdForUpdate" resultType="com.evcharging.billing.entity.PaymentRefund">
+        SELECT <include refid="columns"/> FROM payment_refund WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="sumReservedByPayment" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(amount), 0)
+        FROM payment_refund
+        WHERE payment_id = #{paymentId} AND status IN ('PENDING', 'SUCCEEDED')
+    </select>
+
+    <select id="sumSucceededByOrder" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(amount), 0)
+        FROM payment_refund
+        WHERE order_id = #{orderId} AND status = 'SUCCEEDED'
+    </select>
+
+    <select id="selectPageByOrder" resultType="com.evcharging.billing.entity.PaymentRefund">
+        SELECT <include refid="columns"/>
+        FROM payment_refund
+        WHERE order_id = #{orderId}
+        <if test="status != null">AND status = #{status}</if>
+        ORDER BY requested_at DESC, id DESC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countByOrder" resultType="long">
+        SELECT COUNT(*)
+        FROM payment_refund
+        WHERE order_id = #{orderId}
+        <if test="status != null">AND status = #{status}</if>
+    </select>
+
+    <update id="markSucceeded">
+        UPDATE payment_refund
+        SET status = 'SUCCEEDED',
+            transaction_no = #{transactionNo},
+            completed_at = #{completedAt}
+        WHERE id = #{id}
+    </update>
+
+    <select id="selectSucceededByOrderBetween" resultType="com.evcharging.billing.entity.PaymentRefund">
+        SELECT <include refid="columns"/>
+        FROM payment_refund
+        WHERE order_id = #{orderId}
+          AND status = 'SUCCEEDED'
+          AND completed_at &gt;= #{from}
+          AND completed_at &lt; #{to}
+        ORDER BY completed_at ASC, id ASC
+    </select>
+
+    <select id="selectSucceededByOrder" resultType="com.evcharging.billing.entity.PaymentRefund">
+        SELECT <include refid="columns"/>
+        FROM payment_refund
+        WHERE order_id = #{orderId}
+          AND status = 'SUCCEEDED'
+        ORDER BY completed_at ASC, id ASC
+    </select>
+
+    <select id="selectAllByOrder" resultType="com.evcharging.billing.entity.PaymentRefund">
+        SELECT <include refid="columns"/>
+        FROM payment_refund
+        WHERE order_id = #{orderId}
+        ORDER BY requested_at ASC, id ASC
+    </select>
+
+</mapper>
