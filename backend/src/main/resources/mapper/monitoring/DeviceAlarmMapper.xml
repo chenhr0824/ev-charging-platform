@@ -122,10 +122,6 @@
          ORDER BY recovery_check_started_at
     </select>
 
-    <select id="countByStatus" resultType="long">
-        SELECT COUNT(*) FROM device_alarm WHERE status = #{status}
-    </select>
-
     <select id="countInRange" resultType="long">
         SELECT COUNT(*) FROM device_alarm
         <where>

@@ -10,8 +10,6 @@ import org.apache.ibatis.annotations.Param;
 public interface MonitorReadingMapper {
     int insert(MonitorReading reading);
 
-    MonitorReading findById(@Param("id") Long id);
-
     /** 按唯一键 (pile_id, gun_key, collected_at) 查已有采集。 */
     MonitorReading findBySampleKey(@Param("pileId") Long pileId,
                                       @Param("gunId") Long gunId,

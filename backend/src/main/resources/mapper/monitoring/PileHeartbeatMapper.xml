@@ -24,22 +24,4 @@
            AND monitoring_started_at IS NOT NULL
          ORDER BY id
     </select>
-
-    <select id="countGunOfPile" resultType="int">
-        SELECT COUNT(*) FROM charging_gun WHERE id = #{gunId} AND pile_id = #{pileId}
-    </select>
-
-    <update id="recordHeartbeat">
-        UPDATE charging_pile
-           SET last_heartbeat_at = #{receivedAt}
-         WHERE id = #{pileId}
-    </update>
-
-    <update id="startMonitoring">
-        UPDATE charging_pile
-           SET monitoring_started_at = #{startedAt},
-               last_heartbeat_at = #{startedAt}
-         WHERE id = #{pileId}
-           AND monitoring_started_at IS NULL
-    </update>
 </mapper>

@@ -60,10 +60,7 @@ public interface DeviceAlarmMapper {
     List<DeviceAlarm> findOverdue(@Param("now") LocalDateTime now);
 
     List<DeviceAlarm> findRecoveryDue(@Param("now") LocalDateTime now);
-
-    long countByStatus(@Param("status") String status);
-
-    long countInRange(@Param("stationId") Long stationId,
+long countInRange(@Param("stationId") Long stationId,
                       @Param("from") LocalDateTime from,
                       @Param("to") LocalDateTime to,
                       @Param("onlyOpen") boolean onlyOpen,
