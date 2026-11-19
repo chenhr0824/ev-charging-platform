@@ -11,4 +11,15 @@
     <select id="findByWorkOrderId" resultType="com.evcharging.monitoring.entity.WorkOrderEvent">
         SELECT * FROM work_order_event WHERE work_order_id = #{workOrderId} ORDER BY event_at, id
     </select>
+
+    <select id="findPage" resultType="com.evcharging.monitoring.entity.WorkOrderEvent">
+        SELECT * FROM work_order_event
+         WHERE work_order_id = #{workOrderId}
+         ORDER BY event_at, id
+         LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countByWorkOrderId" resultType="long">
+        SELECT COUNT(*) FROM work_order_event WHERE work_order_id = #{workOrderId}
+    </select>
 </mapper>

@@ -8,4 +8,15 @@
     <select id="findByAlarmId" resultType="com.evcharging.monitoring.entity.AlarmEvent">
         SELECT * FROM alarm_event WHERE alarm_id = #{alarmId} ORDER BY event_at, id
     </select>
+
+    <select id="findPage" resultType="com.evcharging.monitoring.entity.AlarmEvent">
+        SELECT * FROM alarm_event
+         WHERE alarm_id = #{alarmId}
+         ORDER BY event_at, id
+         LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countByAlarmId" resultType="long">
+        SELECT COUNT(*) FROM alarm_event WHERE alarm_id = #{alarmId}
+    </select>
 </mapper>

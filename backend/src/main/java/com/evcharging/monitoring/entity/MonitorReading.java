@@ -1,13 +1,21 @@
 package com.evcharging.monitoring.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /** 运行数据 monitor_reading（按月分区表）。 */
 public class MonitorReading {
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long id;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long pileId;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long gunId;
+    @JsonIgnore
     private Long gunKey;
     private LocalDateTime collectedAt;
     private BigDecimal outputVoltageV;

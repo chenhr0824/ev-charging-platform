@@ -3,25 +3,24 @@ package com.evcharging.monitoring;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.evcharging.monitoring.entity.DeviceAlarm;
-import com.evcharging.monitoring.mapper.AlarmEventMapper;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
 import com.evcharging.monitoring.service.AlarmScanScheduler;
-import java.util.List;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 定时扫描逻辑测试。直接调用扫描方法，不依赖 @Scheduled 的触发时机，
- * 整个类在事务中执行并回滚。
+ * 定时扫描。统一数据的心跳时间在 2026-12-03（未来），
+ * 因此每个用例先用 JdbcTemplate 把基准改到过去，再触发扫描。
  */
 @SpringBootTest
 @Transactional
 class AlarmScanSchedulerTest {
-
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("TEST_DB_URL",
@@ -43,60 +42,100 @@ class AlarmScanSchedulerTest {
     private DeviceAlarmMapper alarmMapper;
 
     @Autowired
-    private AlarmEventMapper eventMapper;
+    private JdbcTemplate jdbc;
 
     @Test
-    void scanOverdueEscalatesAndWritesEvent() {
-        List<DeviceAlarm> before = alarmMapper.findOverdue(java.time.LocalDateTime.now());
-        assertThat(before).isNotEmpty();
+    void offlineScanCreatesAlarmForSilentPile() {
+        // 桩 5：把心跳推到 10 分钟前，且先清掉它可能存在的活动离线告警
+        jdbc.update("UPDATE charging_pile SET last_heartbeat_at = ?, monitoring_started_at = ? WHERE id = 5",
+                LocalDateTime.now().minusMinutes(10), LocalDateTime.now().minusDays(30));
+        jdbc.update("UPDATE device_alarm SET status = 'CLOSED', closed_at = NOW(3) "
+                + "WHERE pile_id = 5 AND alarm_code = 'PILE_OFFLINE' AND status IN ('OPEN','ACKNOWLEDGED','PROCESSING')");
 
-        DeviceAlarm target = before.get(0);
-        int levelBefore = target.getEscalationLevel() == null ? 0 : target.getEscalationLevel();
-        int eventsBefore = eventMapper.findByAlarmId(target.getId()).size();
+        int created = scheduler.scanOffline();
+        assertThat(created).isGreaterThanOrEqualTo(1);
 
-        scheduler.scanOverdue();
+        DeviceAlarm alarm = alarmMapper.findActiveByKey(5L, null, "PILE_OFFLINE");
+        assertThat(alarm).isNotNull();
+        assertThat(alarm.getStatus()).isEqualTo("OPEN");
+        assertThat(alarm.getStationIdSnapshot()).isEqualTo(5L);
+    }
 
-        DeviceAlarm after = alarmMapper.findById(target.getId());
-        assertThat(after.getEscalationLevel()).isGreaterThan(levelBefore);
+    @Test
+    void offlineScanIsIdempotent() {
+        jdbc.update("UPDATE charging_pile SET last_heartbeat_at = ?, monitoring_started_at = ? WHERE id = 6",
+                LocalDateTime.now().minusMinutes(10), LocalDateTime.now().minusDays(30));
+        jdbc.update("UPDATE device_alarm SET status = 'CLOSED', closed_at = NOW(3) "
+                + "WHERE pile_id = 6 AND alarm_code = 'PILE_OFFLINE' AND status IN ('OPEN','ACKNOWLEDGED','PROCESSING')");
+
+        scheduler.scanOffline();
+        int second = scheduler.scanOffline();
+        assertThat(second).isZero();
+    }
+
+    @Test
+    void freshHeartbeatIsNotTreatedAsOffline() {
+        jdbc.update("UPDATE charging_pile SET last_heartbeat_at = ? WHERE id = 7", LocalDateTime.now());
+        jdbc.update("UPDATE device_alarm SET status = 'CLOSED', closed_at = NOW(3) "
+                + "WHERE pile_id = 7 AND alarm_code = 'PILE_OFFLINE' AND status IN ('OPEN','ACKNOWLEDGED','PROCESSING')");
+
+        scheduler.scanOffline();
+        assertThat(alarmMapper.findActiveByKey(7L, null, "PILE_OFFLINE")).isNull();
+    }
+
+    @Test
+    void pileWithoutMonitoringStartIsSkipped() {
+        jdbc.update("UPDATE charging_pile SET monitoring_started_at = NULL, last_heartbeat_at = ? WHERE id = 8",
+                LocalDateTime.now().minusMinutes(30));
+
+        scheduler.scanOffline();
+        assertThat(alarmMapper.findActiveByKey(8L, null, "PILE_OFFLINE")).isNull();
+    }
+
+    @Test
+    void overdueScanEscalates() {
+        // 把告警 11 的响应截止推到过去，且保持未确认
+        // chk_alarm_deadline 要求 deadline 晚于 occurred_at，两者一起前移
+        jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
+                + "acknowledged_at = NULL WHERE id = 11",
+                LocalDateTime.now().minusHours(2), LocalDateTime.now().minusMinutes(5));
+
+        int handled = scheduler.scanOverdue();
+        assertThat(handled).isGreaterThanOrEqualTo(1);
+
+        DeviceAlarm after = alarmMapper.findById(11L);
+        assertThat(after.getEscalationLevel()).isGreaterThan(0);
         assertThat(after.getEscalatedAt()).isNotNull();
-        assertThat(eventMapper.findByAlarmId(target.getId()).size()).isGreaterThan(eventsBefore);
     }
 
     @Test
-    void scanOfflineCreatesAlarmForSilentPile() {
-        // seed 的采集数据停在 2026-11-15，远超 120 秒阈值，扫描应生成离线告警
-        int offlineBefore = countOfflineAlarms();
-        scheduler.scanOffline();
-        int offlineAfter = countOfflineAlarms();
-        assertThat(offlineAfter).isGreaterThan(offlineBefore);
-    }
+    void recoveryScanClosesObservationThatElapsed() {
+        // 造一条 PROCESSING 且观察期满的告警
+        // chk_alarm_ack_time 要求 PROCESSING 必须有 acknowledged_at
+        // occurred_at 要早于 recovery_check_started_at，两者一起前移
+        jdbc.update("UPDATE device_alarm SET status = 'PROCESSING', occurred_at = ?, "
+                + "response_deadline = ?, acknowledged_at = ?, recovery_check_started_at = ?, "
+                + "recovered_at = NULL, closed_at = NULL WHERE id = 12",
+                LocalDateTime.now().minusHours(3), LocalDateTime.now().minusHours(2),
+                LocalDateTime.now().minusHours(2), LocalDateTime.now().minusMinutes(30));
 
-    @Test
-    void scanOfflineIsIdempotentWithinSameScan() {
-        scheduler.scanOffline();
-        int first = countOfflineAlarms();
-        scheduler.scanOffline(); // 再扫一次，活动告警已存在，不应重复生成
-        int second = countOfflineAlarms();
-        assertThat(second).isEqualTo(first);
-    }
+        int recovered = scheduler.scanRecovery();
+        assertThat(recovered).isGreaterThanOrEqualTo(1);
 
-    @Test
-    void scanRecoveryClosesAlarmsWhoseObservationElapsed() {
-        List<DeviceAlarm> due = alarmMapper.findRecoveryDue(java.time.LocalDateTime.now());
-        assertThat(due).isNotEmpty();
-
-        Long alarmId = due.get(0).getId();
-        scheduler.scanRecovery();
-
-        DeviceAlarm after = alarmMapper.findById(alarmId);
+        DeviceAlarm after = alarmMapper.findById(12L);
         assertThat(after.getStatus()).isEqualTo("RECOVERED");
         assertThat(after.getRecoveredAt()).isNotNull();
     }
 
-    private int countOfflineAlarms() {
-        return alarmMapper.findActiveList().stream()
-                .filter(a -> "PILE_OFFLINE".equals(a.getAlarmCode()))
-                .mapToInt(a -> 1)
-                .sum();
+    @Test
+    void recoveryScanSkipsObservationStillRunning() {
+        jdbc.update("UPDATE device_alarm SET status = 'PROCESSING', occurred_at = ?, "
+                + "response_deadline = ?, acknowledged_at = ?, recovery_check_started_at = ?, "
+                + "recovered_at = NULL WHERE id = 13",
+                LocalDateTime.now().minusHours(3), LocalDateTime.now().minusHours(2),
+                LocalDateTime.now().minusHours(2), LocalDateTime.now().minusMinutes(1));
+
+        scheduler.scanRecovery();
+        assertThat(alarmMapper.findById(13L).getStatus()).isEqualTo("PROCESSING");
     }
 }

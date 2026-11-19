@@ -1,7 +1,6 @@
 package com.evcharging.monitoring.service;
 
 import com.evcharging.monitoring.dto.PageResult;
-import com.evcharging.monitoring.entity.AlarmEvent;
 import com.evcharging.monitoring.entity.DeviceAlarm;
 import com.evcharging.monitoring.entity.MaintenanceWorkOrder;
 import com.evcharging.monitoring.entity.WorkOrderEvent;
@@ -9,183 +8,248 @@ import com.evcharging.monitoring.mapper.AlarmEventMapper;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
 import com.evcharging.monitoring.mapper.MaintenanceWorkOrderMapper;
 import com.evcharging.monitoring.mapper.WorkOrderEventMapper;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 派单与工单状态机。 */
+/**
+ * 派单与维修动作。按《业务接口规范》5 节拆成 accept/arrive/repair/verify/close/cancel，
+ * 每个动作只允许受派人或 ADMIN 执行。
+ */
 @Service
 public class WorkOrderService {
-    /** 复核角色编码（取自 D 模块 sys_role 种子数据）。 */
     private static final String ROLE_OPS_ENGINEER = "OPS_ENGINEER";
-
-    /** 工单状态机允许的下一步。 */
-    private static final Set<String> ALLOWED = Set.of(
-            "ASSIGNED", "ACCEPTED", "ARRIVED", "REPAIRED", "VERIFIED", "CLOSED", "CANCELLED");
+    private static final String ROLE_ADMIN = "ADMIN";
 
     private final MaintenanceWorkOrderMapper workOrderMapper;
     private final DeviceAlarmMapper alarmMapper;
     private final WorkOrderEventMapper workOrderEventMapper;
     private final AlarmEventMapper alarmEventMapper;
+    private final AlarmService alarmService;
 
     public WorkOrderService(MaintenanceWorkOrderMapper workOrderMapper,
                             DeviceAlarmMapper alarmMapper,
                             WorkOrderEventMapper workOrderEventMapper,
-                            AlarmEventMapper alarmEventMapper) {
+                            AlarmEventMapper alarmEventMapper,
+                            AlarmService alarmService) {
         this.workOrderMapper = workOrderMapper;
         this.alarmMapper = alarmMapper;
         this.workOrderEventMapper = workOrderEventMapper;
         this.alarmEventMapper = alarmEventMapper;
+        this.alarmService = alarmService;
     }
 
-    /**
-     * 派单：校验告警状态、活动工单唯一性、受派人员角色，写工单与事件，
-     * 并把告警推进到 PROCESSING。
-     */
+    /** 派单：告警可从 OPEN/ACKNOWLEDGED 进入 PROCESSING，同一告警只允许一张活动工单。 */
     @Transactional
-    public MaintenanceWorkOrder assign(Long alarmId, Long assigneeAccountId,
-                                       Long operatorAccountId, String workOrderNo, String note) {
+    public MaintenanceWorkOrder assign(Long alarmId, Long assigneeAccountId, Long actorAccountId) {
         DeviceAlarm alarm = alarmMapper.findById(alarmId);
         if (alarm == null) {
             throw MonitoringException.notFound("告警不存在：" + alarmId);
         }
         if ("RECOVERED".equals(alarm.getStatus()) || "CLOSED".equals(alarm.getStatus())) {
-            throw MonitoringException.conflict("ALARM_TERMINATED",
-                    "已恢复或已关闭的告警不能派单，当前状态：" + alarm.getStatus());
+            throw MonitoringException.stateConflict("已恢复或已关闭的告警不能派单，当前状态：" + alarm.getStatus());
         }
         if (workOrderMapper.findActiveByAlarmId(alarmId) != null) {
-            throw MonitoringException.conflict("ACTIVE_WORK_ORDER_EXISTS",
-                    "该告警已存在活动工单，不能重复派单");
+            throw MonitoringException.stateConflict("ACTIVE_WORK_ORDER_EXISTS", "该告警已存在活动工单");
         }
         verifyAssigneeRole(assigneeAccountId);
 
         LocalDateTime now = LocalDateTime.now();
         MaintenanceWorkOrder order = new MaintenanceWorkOrder();
-        order.setWorkOrderNo(workOrderNo);
+        order.setWorkOrderNo(nextWorkOrderNo(now));
         order.setAlarmId(alarmId);
         order.setAssigneeAccountId(assigneeAccountId);
         order.setAssignedAt(now);
         order.setStatus("ASSIGNED");
         workOrderMapper.insert(order);
 
-        workOrderEventMapper.insert(buildEvent(order.getId(), "CREATED", null, "ASSIGNED",
-                operatorAccountId, note == null ? "创建工单并派单" : note));
+        writeWorkOrderEvent(order.getId(), "CREATED", null, "ASSIGNED", actorAccountId,
+                "创建工单并派单给账号 " + assigneeAccountId);
 
-        int moved = alarmMapper.markProcessing(alarmId, now);
-        // 只有在仍是 OPEN（原本未响应）时才补记一次 ACKNOWLEDGED 事件，避免重复
-        if (moved > 0 && "OPEN".equals(alarm.getStatus())) {
-            alarmEventMapper.insert(buildAlarmEvent(alarmId, "ACKNOWLEDGED", operatorAccountId,
-                    "派单后自动补记首次响应时间"));
+        boolean wasOpen = "OPEN".equals(alarm.getStatus());
+        if (alarmMapper.markProcessing(alarmId, now) > 0 && wasOpen) {
+            alarmService.writeEvent(alarmId, "ACKNOWLEDGED", actorAccountId,
+                    "派单后自动补记首次响应时间");
         }
         return workOrderMapper.findById(order.getId());
     }
 
-    /** 工单状态流转，按状态机校验并写对应时间节点。 */
-    @Transactional
-    public MaintenanceWorkOrder transit(Long workOrderId, String targetStatus,
-                                        Long operatorAccountId, String repairResult,
-                                        String replacedParts) {
-        if (!ALLOWED.contains(targetStatus)) {
-            throw MonitoringException.badRequest("INVALID_STATUS", "未知的工单状态：" + targetStatus);
-        }
+    public MaintenanceWorkOrder detail(Long workOrderId) {
         MaintenanceWorkOrder order = workOrderMapper.findById(workOrderId);
         if (order == null) {
             throw MonitoringException.notFound("工单不存在：" + workOrderId);
         }
-        String current = order.getStatus();
-        if (current.equals(targetStatus)) {
-            throw MonitoringException.conflict("STATUS_UNCHANGED", "工单已是目标状态：" + targetStatus);
+        return order;
+    }
+
+    public PageResult<MaintenanceWorkOrder> page(Long alarmId, Long assigneeAccountId, String status,
+                                                 int page, int pageSize) {
+        int p = PageResult.normalizePage(page);
+        int size = PageResult.normalizePageSize(pageSize);
+        long total = workOrderMapper.count(alarmId, assigneeAccountId, status);
+        return PageResult.of(workOrderMapper.findPage(alarmId, assigneeAccountId, status,
+                PageResult.offset(p, size), size), total, p, size);
+    }
+
+    public PageResult<WorkOrderEvent> events(Long workOrderId, int page, int pageSize) {
+        detail(workOrderId);
+        int p = PageResult.normalizePage(page);
+        int size = PageResult.normalizePageSize(pageSize);
+        long total = workOrderEventMapper.countByWorkOrderId(workOrderId);
+        return PageResult.of(workOrderEventMapper.findPage(workOrderId, PageResult.offset(p, size), size),
+                total, p, size);
+    }
+
+    /** 接单：ASSIGNED → ACCEPTED，仅受派人或 ADMIN。 */
+    @Transactional
+    public MaintenanceWorkOrder accept(Long workOrderId, Long actorAccountId, String comment) {
+        return transit(workOrderId, actorAccountId, "ASSIGNED", "ACCEPTED", comment, null, null);
+    }
+
+    /** 到场：ACCEPTED → ARRIVED。 */
+    @Transactional
+    public MaintenanceWorkOrder arrive(Long workOrderId, Long actorAccountId, String comment) {
+        return transit(workOrderId, actorAccountId, "ACCEPTED", "ARRIVED", comment, null, null);
+    }
+
+    /** 修复完成：ARRIVED → REPAIRED，记录结果与更换件。 */
+    @Transactional
+    public MaintenanceWorkOrder repair(Long workOrderId, Long actorAccountId,
+                                       String repairResult, String replacedParts) {
+        if (repairResult == null || repairResult.isBlank()) {
+            throw MonitoringException.invalid("repairResult 不能为空");
         }
-        if ("CLOSED".equals(current) || "CANCELLED".equals(current)) {
-            throw MonitoringException.conflict("WORK_ORDER_TERMINATED",
-                    "已闭环或已取消的工单不能继续流转，当前状态：" + current);
+        return transit(workOrderId, actorAccountId, "ARRIVED", "REPAIRED", null, repairResult, replacedParts);
+    }
+
+    /** 复核通过：REPAIRED → VERIFIED，同时给告警记录恢复观察起点。 */
+    @Transactional
+    public MaintenanceWorkOrder verify(Long workOrderId, Long actorAccountId, String comment) {
+        MaintenanceWorkOrder order = transit(workOrderId, actorAccountId, "REPAIRED", "VERIFIED",
+                comment, null, null);
+        DeviceAlarm alarm = alarmMapper.findById(order.getAlarmId());
+        if (alarm != null && "PROCESSING".equals(alarm.getStatus())) {
+            alarmMapper.startRecoveryCheck(alarm.getId(), LocalDateTime.now());
+            alarmService.writeEvent(alarm.getId(), "RECOVERY_CHECK_STARTED", actorAccountId,
+                    "工单复核通过，开始 " + alarm.getRecoveryCheckMinutes() + " 分钟恢复观察");
         }
-        if (!isNextAllowed(current, targetStatus)) {
-            throw MonitoringException.conflict("ILLEGAL_TRANSITION",
-                    "不允许从 " + current + " 直接流转到 " + targetStatus);
+        return order;
+    }
+
+    /**
+     * 关闭：VERIFIED → CLOSED。规范要求观察合格才关工单与告警，
+     * 因此这里校验告警已进入观察期并已满 recoveryCheckMinutes。
+     */
+    @Transactional
+    public MaintenanceWorkOrder close(Long workOrderId, Long actorAccountId, String comment) {
+        MaintenanceWorkOrder order = detail(workOrderId);
+        assertActor(order, actorAccountId);
+        if (!"VERIFIED".equals(order.getStatus())) {
+            throw MonitoringException.stateConflict(
+                    "只有 VERIFIED 的工单可以关闭，当前状态：" + order.getStatus());
+        }
+        DeviceAlarm alarm = alarmMapper.findById(order.getAlarmId());
+        if (alarm != null) {
+            if (alarm.getRecoveryCheckStartedAt() == null) {
+                throw MonitoringException.stateConflict("告警尚未开始恢复观察，不能关闭");
+            }
+            long elapsed = Duration.between(alarm.getRecoveryCheckStartedAt(), LocalDateTime.now()).toMinutes();
+            int required = alarm.getRecoveryCheckMinutes() == null ? 0 : alarm.getRecoveryCheckMinutes();
+            if (elapsed < required) {
+                throw MonitoringException.stateConflict(
+                        "恢复观察未满 " + required + " 分钟（已观察 " + elapsed + " 分钟）");
+            }
         }
 
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime accepted = null;
-        LocalDateTime arrived = null;
-        LocalDateTime repaired = null;
-        LocalDateTime verified = null;
-        LocalDateTime closed = null;
-        switch (targetStatus) {
-            case "ACCEPTED" -> accepted = now;
-            case "ARRIVED" -> arrived = now;
-            case "REPAIRED" -> repaired = now;
-            case "VERIFIED" -> verified = now;
-            case "CLOSED" -> closed = now;
-            default -> { }
-        }
+        workOrderMapper.updateStatus(workOrderId, "CLOSED", null, null, null, null, now, null, null);
+        writeWorkOrderEvent(workOrderId, "CLOSED", "VERIFIED", "CLOSED", actorAccountId, comment);
 
-        workOrderMapper.updateStatus(workOrderId, targetStatus, accepted, arrived,
-                repaired, verified, closed, repairResult, replacedParts);
-        workOrderEventMapper.insert(buildEvent(workOrderId, targetStatus, current, targetStatus,
-                operatorAccountId, null));
-
-        // 复核通过后开始恢复观察：只记录观察起点，状态仍是 PROCESSING。
-        // 观察期满由定时任务置为 RECOVERED（RECOVERED 要求 recovered_at 非空，
-        // 此刻还不能写 recovered_at，否则违反 chk_alarm_state_times）。
-        if ("VERIFIED".equals(targetStatus)) {
-            DeviceAlarm alarm = alarmMapper.findById(order.getAlarmId());
-            if (alarm != null && "PROCESSING".equals(alarm.getStatus())) {
-                alarmMapper.startRecoveryCheck(alarm.getId(), now);
-                alarmEventMapper.insert(buildAlarmEvent(alarm.getId(), "RECOVERY_CHECK_STARTED",
-                        operatorAccountId,
-                        "工单复核通过，开始 " + alarm.getRecoveryCheckMinutes() + " 分钟恢复观察"));
+        if (alarm != null) {
+            if (!"RECOVERED".equals(alarm.getStatus())) {
+                alarmMapper.markRecovered(alarm.getId(), alarm.getRecoveryCheckStartedAt(), now);
             }
+            alarmMapper.close(alarm.getId(), now);
+            alarmService.writeEvent(alarm.getId(), "CLOSED", actorAccountId,
+                    comment == null || comment.isBlank() ? "维修复核完成，告警关闭" : comment);
         }
         return workOrderMapper.findById(workOrderId);
     }
 
-    public PageResult<MaintenanceWorkOrder> page(Long alarmId, Long assigneeId, String status,
-                                                 int page, int pageSize) {
-        int p = PageResult.normalizePage(page);
-        int size = PageResult.normalizePageSize(pageSize);
-        long total = workOrderMapper.count(alarmId, assigneeId, status);
-        List<MaintenanceWorkOrder> items = workOrderMapper.findPage(alarmId, assigneeId, status,
-                PageResult.offset(p, size), size);
-        return PageResult.of(items, total, p, size);
+    /** 取消：未关闭工单可取消，不动告警。事件类型用 REMARK，记录 toStatus=CANCELLED。 */
+    @Transactional
+    public MaintenanceWorkOrder cancel(Long workOrderId, Long actorAccountId, String reason) {
+        MaintenanceWorkOrder order = detail(workOrderId);
+        assertActor(order, actorAccountId);
+        if ("CLOSED".equals(order.getStatus()) || "CANCELLED".equals(order.getStatus())) {
+            throw MonitoringException.stateConflict("已关闭或已取消的工单不能取消");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw MonitoringException.invalid("取消必须填写 reason");
+        }
+        workOrderMapper.updateStatus(workOrderId, "CANCELLED", null, null, null, null, null, null, null);
+        writeWorkOrderEvent(workOrderId, "REMARK", order.getStatus(), "CANCELLED", actorAccountId, reason);
+        return workOrderMapper.findById(workOrderId);
     }
 
-    public List<WorkOrderEvent> events(Long workOrderId) {
-        return workOrderEventMapper.findByWorkOrderId(workOrderId);
+    private MaintenanceWorkOrder transit(Long workOrderId, Long actorAccountId,
+                                         String expectStatus, String targetStatus,
+                                         String comment, String repairResult, String replacedParts) {
+        MaintenanceWorkOrder order = detail(workOrderId);
+        assertActor(order, actorAccountId);
+        if (!expectStatus.equals(order.getStatus())) {
+            throw MonitoringException.stateConflict(
+                    "只允许从 " + expectStatus + " 流转到 " + targetStatus + "，当前状态：" + order.getStatus());
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime accepted = "ACCEPTED".equals(targetStatus) ? now : null;
+        LocalDateTime arrived = "ARRIVED".equals(targetStatus) ? now : null;
+        LocalDateTime repaired = "REPAIRED".equals(targetStatus) ? now : null;
+        LocalDateTime verified = "VERIFIED".equals(targetStatus) ? now : null;
+        workOrderMapper.updateStatus(workOrderId, targetStatus, accepted, arrived, repaired,
+                verified, null, repairResult, replacedParts);
+        writeWorkOrderEvent(workOrderId, targetStatus, expectStatus, targetStatus, actorAccountId, comment);
+        return workOrderMapper.findById(workOrderId);
     }
 
-    /**
-     * 校验受派人员持有 OPS_ENGINEER。D 模块的 sys_user_role / sys_role 尚未建表时跳过，
-     * 便于独立测试库运行；表就绪后此校验立即生效。
-     */
+    private void assertActor(MaintenanceWorkOrder order, Long actorAccountId) {
+        if (actorAccountId == null) {
+            throw MonitoringException.forbidden("缺少操作人身份");
+        }
+        if (actorAccountId.equals(order.getAssigneeAccountId())) {
+            return;
+        }
+        // ADMIN 角色由 D 配置；未配置时不额外放行，避免绕过受派人限制
+        if (roleConfigured(ROLE_ADMIN) && workOrderMapper.countAccountRole(actorAccountId, ROLE_ADMIN) > 0) {
+            return;
+        }
+        throw MonitoringException.forbidden("只有受派人或管理员可以执行该维修动作");
+    }
+
+    /** 角色码是否已在 sys_role 中配置；未配置说明 D 尚未落地该角色，校验降级跳过。 */
+    private boolean roleConfigured(String roleCode) {
+        return workOrderMapper.existsRoleCode(roleCode) > 0;
+    }
+
+    /** 受派人须持有 OPS_ENGINEER；D 的角色表不存在时跳过，便于独立测试库运行。 */
     private void verifyAssigneeRole(Long assigneeAccountId) {
-        if (workOrderMapper.existsRoleTable() == 0) {
+        if (!roleConfigured(ROLE_OPS_ENGINEER)) {
             return;
         }
         if (workOrderMapper.countAccountRole(assigneeAccountId, ROLE_OPS_ENGINEER) == 0) {
-            throw MonitoringException.forbidden("ASSIGNEE_ROLE_REQUIRED",
-                    "受派人员不具备 " + ROLE_OPS_ENGINEER + " 角色或角色已停用");
+            throw MonitoringException.forbidden("受派人不具备 " + ROLE_OPS_ENGINEER + " 角色或角色已停用");
         }
     }
 
-    private boolean isNextAllowed(String current, String target) {
-        if ("CANCELLED".equals(target)) {
-            return Set.of("ASSIGNED", "ACCEPTED", "ARRIVED", "REPAIRED").contains(current);
-        }
-        return switch (current) {
-            case "ASSIGNED" -> "ACCEPTED".equals(target);
-            case "ACCEPTED" -> "ARRIVED".equals(target);
-            case "ARRIVED" -> "REPAIRED".equals(target);
-            case "REPAIRED" -> "VERIFIED".equals(target);
-            case "VERIFIED" -> "CLOSED".equals(target);
-            default -> false;
-        };
+    private String nextWorkOrderNo(LocalDateTime now) {
+        return "WO" + now.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + String.format("%03d", (int) (Math.random() * 1000));
     }
 
-    private WorkOrderEvent buildEvent(Long workOrderId, String type, String from, String to,
-                                      Long actor, String content) {
+    private void writeWorkOrderEvent(Long workOrderId, String type, String from, String to,
+                                     Long actor, String content) {
         WorkOrderEvent event = new WorkOrderEvent();
         event.setWorkOrderId(workOrderId);
         event.setEventType(type);
@@ -194,16 +258,6 @@ public class WorkOrderService {
         event.setActorAccountId(actor);
         event.setEventAt(LocalDateTime.now());
         event.setContent(content);
-        return event;
-    }
-
-    private AlarmEvent buildAlarmEvent(Long alarmId, String type, Long actor, String content) {
-        AlarmEvent event = new AlarmEvent();
-        event.setAlarmId(alarmId);
-        event.setEventType(type);
-        event.setActorAccountId(actor);
-        event.setEventAt(LocalDateTime.now());
-        event.setContent(content);
-        return event;
+        workOrderEventMapper.insert(event);
     }
 }

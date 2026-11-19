@@ -69,6 +69,10 @@
            AND r.status = 'ACTIVE'
     </select>
 
+    <select id="existsRoleCode" resultType="int">
+        SELECT COUNT(*) FROM sys_role WHERE role_code = #{roleCode} AND status = 'ACTIVE'
+    </select>
+
     <select id="existsRoleTable" resultType="int">
         SELECT COUNT(*)
           FROM information_schema.tables

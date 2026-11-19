@@ -1,14 +1,23 @@
 package com.evcharging.monitoring.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+
 import java.time.LocalDateTime;
 
 /** 设备告警 device_alarm。active_alarm_key 为数据库生成列，只读。 */
 public class DeviceAlarm {
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long id;
     private String alarmCode;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long ruleId;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long stationIdSnapshot;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long pileId;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long gunId;
     private String alarmLevel;
     private LocalDateTime occurredAt;
@@ -21,8 +30,11 @@ public class DeviceAlarm {
     private String status;
     private Integer escalationLevel;
     private LocalDateTime escalatedAt;
+    @JsonIgnore
     private String activeAlarmKey;
+    @JsonIgnore
     private LocalDateTime createdAt;
+    @JsonIgnore
     private LocalDateTime updatedAt;
 
     public Long getId() { return id; }

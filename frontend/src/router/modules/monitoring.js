@@ -7,13 +7,13 @@ export default [
     meta: { title: '设备监控看板' }
   },
   {
-    path: '/monitoring/alarms',
+    path: '/alarms',
     name: 'monitoring-alarms',
     component: () => import('../../views/monitoring/AlarmListView.vue'),
     meta: { title: '告警管理' }
   },
   {
-    path: '/monitoring/work-orders',
+    path: '/work-orders',
     name: 'monitoring-work-orders',
     component: () => import('../../views/monitoring/WorkOrderListView.vue'),
     meta: { title: '维修工单' }

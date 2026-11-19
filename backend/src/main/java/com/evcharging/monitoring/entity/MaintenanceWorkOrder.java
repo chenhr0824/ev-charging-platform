@@ -1,12 +1,19 @@
 package com.evcharging.monitoring.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+
 import java.time.LocalDateTime;
 
 /** 维修工单 maintenance_work_order。active_alarm_id 为数据库生成列，只读。 */
 public class MaintenanceWorkOrder {
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long id;
     private String workOrderNo;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long alarmId;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long assigneeAccountId;
     private LocalDateTime assignedAt;
     private LocalDateTime acceptedAt;
@@ -17,8 +24,11 @@ public class MaintenanceWorkOrder {
     private String replacedParts;
     private String repairResult;
     private String status;
+    @JsonIgnore
     private Long activeAlarmId;
+    @JsonIgnore
     private LocalDateTime createdAt;
+    @JsonIgnore
     private LocalDateTime updatedAt;
 
     public Long getId() { return id; }

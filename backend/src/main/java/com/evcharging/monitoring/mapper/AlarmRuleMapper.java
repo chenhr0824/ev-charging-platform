@@ -13,6 +13,14 @@ public interface AlarmRuleMapper {
 
     List<AlarmRule> findAllEnabled();
 
-    /** 离线阈值规则（alarm_code = PILE_OFFLINE）。 */
     AlarmRule findOfflineRule();
+
+    List<AlarmRule> findPage(@Param("enabled") Boolean enabled,
+                             @Param("alarmLevel") String alarmLevel,
+                             @Param("offset") int offset,
+                             @Param("limit") int limit);
+
+    long count(@Param("enabled") Boolean enabled, @Param("alarmLevel") String alarmLevel);
+
+    int insert(AlarmRule rule);
 }

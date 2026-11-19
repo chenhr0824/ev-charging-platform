@@ -1,15 +1,23 @@
 package com.evcharging.monitoring.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+
 import java.time.LocalDateTime;
 
 /** 告警事件 alarm_event。 */
 public class AlarmEvent {
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long id;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long alarmId;
     private String eventType;
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long actorAccountId;
     private LocalDateTime eventAt;
     private String content;
+    @JsonIgnore
     private LocalDateTime createdAt;
 
     public Long getId() { return id; }

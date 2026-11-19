@@ -26,6 +26,6 @@ public class MonitoringExceptionHandler {
                 .map(err -> err.getField() + " " + err.getDefaultMessage())
                 .orElse("参数校验失败");
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(new ApiResponse<>("INVALID_PARAMETER", message, null));
+                .body(new ApiResponse<>("VALIDATION_ERROR", message, null));
     }
 }

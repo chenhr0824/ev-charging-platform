@@ -10,4 +10,10 @@ public interface AlarmEventMapper {
     int insert(AlarmEvent event);
 
     List<AlarmEvent> findByAlarmId(@Param("alarmId") Long alarmId);
+
+    List<AlarmEvent> findPage(@Param("alarmId") Long alarmId,
+                              @Param("offset") int offset,
+                              @Param("limit") int limit);
+
+    long countByAlarmId(@Param("alarmId") Long alarmId);
 }

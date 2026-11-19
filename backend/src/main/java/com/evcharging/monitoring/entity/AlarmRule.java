@@ -1,9 +1,14 @@
 package com.evcharging.monitoring.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+
 import java.time.LocalDateTime;
 
 /** 告警规则 alarm_rule。 */
 public class AlarmRule {
+    @JsonSerialize(using = ToStringSerializer.class)
     private Long id;
     private String alarmCode;
     private String alarmName;
@@ -14,7 +19,9 @@ public class AlarmRule {
     private Integer recoveryCheckMinutes;
     private Boolean enabled;
     private String description;
+    @JsonIgnore
     private LocalDateTime createdAt;
+    @JsonIgnore
     private LocalDateTime updatedAt;
 
     public Long getId() { return id; }

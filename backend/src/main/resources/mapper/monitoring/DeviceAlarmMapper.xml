@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd"><mapper namespace="com.evcharging.monitoring.mapper.DeviceAlarmMapper">
-    <!-- active_alarm_key 为 STORED 生成列，由数据库按 status 自动维护，不参与写入 -->
+    <!-- active_alarm_key 为 STORED 生成列，数据库按 status 自动维护，不参与写入 -->
     <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
         INSERT INTO device_alarm
             (alarm_code, rule_id, station_id_snapshot, pile_id, gun_id, alarm_level,
@@ -26,9 +26,12 @@
     <sql id="pageWhere">
         <where>
             <if test="pileId != null">AND pile_id = #{pileId}</if>
+            <if test="gunId != null">AND gun_id = #{gunId}</if>
             <if test="stationId != null">AND station_id_snapshot = #{stationId}</if>
             <if test="status != null and status != ''">AND status = #{status}</if>
             <if test="alarmLevel != null and alarmLevel != ''">AND alarm_level = #{alarmLevel}</if>
+            <if test="from != null">AND occurred_at &gt;= #{from}</if>
+            <if test="to != null">AND occurred_at &lt; #{to}</if>
         </where>
     </sql>
 
@@ -66,6 +69,12 @@
     <update id="startRecoveryCheck">
         UPDATE device_alarm
            SET recovery_check_started_at = #{startedAt}
+         WHERE id = #{id} AND status = 'PROCESSING'
+    </update>
+
+    <update id="resetRecoveryCheck">
+        UPDATE device_alarm
+           SET recovery_check_started_at = NULL
          WHERE id = #{id} AND status = 'PROCESSING'
     </update>
 
@@ -107,5 +116,16 @@
 
     <select id="countByStatus" resultType="long">
         SELECT COUNT(*) FROM device_alarm WHERE status = #{status}
+    </select>
+
+    <select id="countInRange" resultType="long">
+        SELECT COUNT(*) FROM device_alarm
+        <where>
+            <if test="stationId != null">AND station_id_snapshot = #{stationId}</if>
+            <if test="from != null">AND occurred_at &gt;= #{from}</if>
+            <if test="to != null">AND occurred_at &lt; #{to}</if>
+            <if test="onlyOpen">AND status IN ('OPEN', 'ACKNOWLEDGED', 'PROCESSING')</if>
+            <if test="onlyOverdue">AND status = 'OPEN' AND acknowledged_at IS NULL AND response_deadline &lt; NOW(3)</if>
+        </where>
     </select>
 </mapper>

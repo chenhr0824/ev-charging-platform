@@ -15,4 +15,32 @@
     <select id="findOfflineRule" resultType="com.evcharging.monitoring.entity.AlarmRule">
         SELECT * FROM alarm_rule WHERE alarm_code = 'PILE_OFFLINE' AND enabled = 1 LIMIT 1
     </select>
+
+    <sql id="pageWhere">
+        <where>
+            <if test="enabled != null">AND enabled = #{enabled}</if>
+            <if test="alarmLevel != null and alarmLevel != ''">AND alarm_level = #{alarmLevel}</if>
+        </where>
+    </sql>
+
+    <select id="findPage" resultType="com.evcharging.monitoring.entity.AlarmRule">
+        SELECT * FROM alarm_rule
+        <include refid="pageWhere"/>
+        ORDER BY id
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM alarm_rule
+        <include refid="pageWhere"/>
+    </select>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO alarm_rule
+            (alarm_code, alarm_name, alarm_level, response_minutes, offline_threshold_seconds,
+             escalate_after_minutes, recovery_check_minutes, enabled, description)
+        VALUES
+            (#{alarmCode}, #{alarmName}, #{alarmLevel}, #{responseMinutes}, #{offlineThresholdSeconds},
+             #{escalateAfterMinutes}, #{recoveryCheckMinutes}, #{enabled}, #{description})
+    </insert>
 </mapper>

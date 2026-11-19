@@ -16,26 +16,32 @@ public interface DeviceAlarmMapper {
                                 @Param("gunId") Long gunId,
                                 @Param("alarmCode") String alarmCode);
 
+    /** 列表按 occurredAt 筛选，时间区间左闭右开。 */
     List<DeviceAlarm> findPage(@Param("pileId") Long pileId,
+                               @Param("gunId") Long gunId,
                                @Param("stationId") Long stationId,
                                @Param("status") String status,
                                @Param("alarmLevel") String alarmLevel,
+                               @Param("from") LocalDateTime from,
+                               @Param("to") LocalDateTime to,
                                @Param("offset") int offset,
                                @Param("limit") int limit);
 
     long count(@Param("pileId") Long pileId,
+               @Param("gunId") Long gunId,
                @Param("stationId") Long stationId,
                @Param("status") String status,
-               @Param("alarmLevel") String alarmLevel);
+               @Param("alarmLevel") String alarmLevel,
+               @Param("from") LocalDateTime from,
+               @Param("to") LocalDateTime to);
 
-    /** 未关闭的活动告警。 */
     List<DeviceAlarm> findActiveList();
 
     int acknowledge(@Param("id") Long id, @Param("acknowledgedAt") LocalDateTime acknowledgedAt);
 
     int markProcessing(@Param("id") Long id, @Param("acknowledgedAt") LocalDateTime acknowledgedAt);
 
-    /** 工单复核通过后记录恢复观察起点，状态仍为 PROCESSING。 */
+    /** 工单复核通过：记录恢复观察起点，状态保持 PROCESSING。 */
     int startRecoveryCheck(@Param("id") Long id, @Param("startedAt") LocalDateTime startedAt);
 
     int markRecovered(@Param("id") Long id,
@@ -48,11 +54,18 @@ public interface DeviceAlarmMapper {
                  @Param("escalatedAt") LocalDateTime escalatedAt,
                  @Param("escalationLevel") Integer escalationLevel);
 
-    /** 超过响应时限仍未确认的告警。 */
+    /** 观察中再次异常时重计时。 */
+    int resetRecoveryCheck(@Param("id") Long id);
+
     List<DeviceAlarm> findOverdue(@Param("now") LocalDateTime now);
 
-    /** 观察期已满、可置为 RECOVERED 的告警。 */
     List<DeviceAlarm> findRecoveryDue(@Param("now") LocalDateTime now);
 
     long countByStatus(@Param("status") String status);
+
+    long countInRange(@Param("stationId") Long stationId,
+                      @Param("from") LocalDateTime from,
+                      @Param("to") LocalDateTime to,
+                      @Param("onlyOpen") boolean onlyOpen,
+                      @Param("onlyOverdue") boolean onlyOverdue);
 }

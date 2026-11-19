@@ -3,8 +3,8 @@
   <nav class="topnav">
     <RouterLink to="/">联调</RouterLink>
     <RouterLink to="/monitoring">监控看板</RouterLink>
-    <RouterLink to="/monitoring/alarms">告警管理</RouterLink>
-    <RouterLink to="/monitoring/work-orders">维修工单</RouterLink>
+    <RouterLink to="/alarms">告警管理</RouterLink>
+    <RouterLink to="/work-orders">维修工单</RouterLink>
   </nav>
   <main><RouterView /></main>
 </template>

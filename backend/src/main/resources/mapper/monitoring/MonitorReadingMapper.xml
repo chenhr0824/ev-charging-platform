@@ -10,49 +10,61 @@
              #{powerKw}, #{moduleTempC}, #{offlineDurationS}, #{faultCode}, NOW(3))
     </insert>
 
-    <insert id="batchInsert">
-        INSERT INTO monitor_reading
-            (pile_id, gun_id, collected_at, output_voltage_v, output_current_a,
-             power_kw, module_temp_c, offline_duration_s, fault_code, created_at)
-        VALUES
-        <foreach collection="list" item="r" separator=",">
-            (#{r.pileId}, #{r.gunId}, #{r.collectedAt}, #{r.outputVoltageV}, #{r.outputCurrentA},
-             #{r.powerKw}, #{r.moduleTempC}, #{r.offlineDurationS}, #{r.faultCode}, NOW(3))
-        </foreach>
-    </insert>
+    <select id="findById" resultType="com.evcharging.monitoring.entity.MonitorReading">
+        SELECT * FROM monitor_reading WHERE id = #{id}
+    </select>
 
     <select id="findLatestByPile" resultType="com.evcharging.monitoring.entity.MonitorReading">
         SELECT * FROM monitor_reading
          WHERE pile_id = #{pileId}
-         ORDER BY collected_at DESC, id DESC
-         LIMIT 1
+         ORDER BY collected_at DESC, id DESC LIMIT 1
+    </select>
+
+    <select id="findLatestByPileGun" resultType="com.evcharging.monitoring.entity.MonitorReading">
+        SELECT * FROM monitor_reading
+         WHERE pile_id = #{pileId}
+           AND gun_key = COALESCE(#{gunId}, 0)
+         ORDER BY collected_at DESC, id DESC LIMIT 1
     </select>
 
     <select id="findPileLatestAll" resultType="com.evcharging.monitoring.entity.MonitorReading">
         SELECT * FROM v_pile_latest_reading
     </select>
 
-    <select id="findPage" resultType="com.evcharging.monitoring.entity.MonitorReading">
-        SELECT * FROM monitor_reading
+    <sql id="pageWhere">
         <where>
             <if test="pileId != null">AND pile_id = #{pileId}</if>
+            <if test="gunId != null">AND gun_id = #{gunId}</if>
             <if test="from != null">AND collected_at &gt;= #{from}</if>
             <if test="to != null">AND collected_at &lt; #{to}</if>
         </where>
+    </sql>
+
+    <select id="findPage" resultType="com.evcharging.monitoring.entity.MonitorReading">
+        SELECT * FROM monitor_reading
+        <include refid="pageWhere"/>
         ORDER BY collected_at DESC, id DESC
         LIMIT #{offset}, #{limit}
     </select>
 
     <select id="count" resultType="long">
         SELECT COUNT(*) FROM monitor_reading
-        <where>
-            <if test="pileId != null">AND pile_id = #{pileId}</if>
-            <if test="from != null">AND collected_at &gt;= #{from}</if>
-            <if test="to != null">AND collected_at &lt; #{to}</if>
-        </where>
+        <include refid="pageWhere"/>
     </select>
 
     <select id="findLastCollectedAt" resultType="java.time.LocalDateTime">
         SELECT MAX(collected_at) FROM monitor_reading WHERE pile_id = #{pileId}
+    </select>
+
+    <!-- 分区的设备归属靠 join charging_pile 得到场站 -->
+    <select id="countInRange" resultType="long">
+        SELECT COUNT(*)
+          FROM monitor_reading r
+          JOIN charging_pile p ON p.id = r.pile_id
+        <where>
+            <if test="stationId != null">AND p.station_id = #{stationId}</if>
+            <if test="from != null">AND r.collected_at &gt;= #{from}</if>
+            <if test="to != null">AND r.collected_at &lt; #{to}</if>
+        </where>
     </select>
 </mapper>
