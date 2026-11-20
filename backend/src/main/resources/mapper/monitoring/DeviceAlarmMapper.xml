@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd"><mapper namespace="com.evcharging.monitoring.mapper.DeviceAlarmMapper">
+    <!-- active_alarm_key 为 STORED 生成列，数据库按 status 自动维护，不参与写入 -->
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO device_alarm
+            (alarm_code, rule_id, station_id_snapshot, pile_id, gun_id, alarm_level,
+             occurred_at, response_deadline, recovery_check_minutes, status, escalation_level,
+             acknowledged_at, recovery_check_started_at, recovered_at, closed_at)
+        VALUES
+            (#{alarmCode}, #{ruleId}, #{stationIdSnapshot}, #{pileId}, #{gunId}, #{alarmLevel},
+             #{occurredAt}, #{responseDeadline}, #{recoveryCheckMinutes}, #{status},
+             COALESCE(#{escalationLevel}, 0),
+             #{acknowledgedAt}, #{recoveryCheckStartedAt}, #{recoveredAt}, #{closedAt})
+    </insert>
+
+    <select id="findById" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
+        SELECT * FROM device_alarm WHERE id = #{id}
+    </select>
+
+    <select id="findActiveByKey" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
+        SELECT * FROM device_alarm
+         WHERE active_alarm_key = CONCAT(#{pileId}, ':', COALESCE(#{gunId}, 0), ':', #{alarmCode})
+         LIMIT 1
+    </select>
+
+    <sql id="pageWhere">
+        <where>
+            <if test="pileId != null">AND pile_id = #{pileId}</if>
+            <if test="gunId != null">AND gun_id = #{gunId}</if>
+            <if test="stationId != null">AND station_id_snapshot = #{stationId}</if>
+            <if test="status != null and status != ''">AND status = #{status}</if>
+            <if test="alarmLevel != null and alarmLevel != ''">AND alarm_level = #{alarmLevel}</if>
+            <if test="from != null">AND occurred_at &gt;= #{from}</if>
+            <if test="to != null">AND occurred_at &lt; #{to}</if>
+        </where>
+    </sql>
+
+    <select id="findPage" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
+        SELECT * FROM device_alarm
+        <include refid="pageWhere"/>
+        ORDER BY occurred_at DESC, id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM device_alarm
+        <include refid="pageWhere"/>
+    </select>
+
+    <select id="findActiveList" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
+        SELECT * FROM device_alarm
+         WHERE status IN ('OPEN', 'ACKNOWLEDGED', 'PROCESSING')
+         ORDER BY response_deadline, id
+    </select>
+
+    <update id="acknowledge">
+        UPDATE device_alarm
+           SET status = 'ACKNOWLEDGED', acknowledged_at = #{acknowledgedAt}
+         WHERE id = #{id} AND status = 'OPEN'
+    </update>
+
+    <update id="markProcessing">
+        UPDATE device_alarm
+           SET status = 'PROCESSING',
+               acknowledged_at = COALESCE(acknowledged_at, #{acknowledgedAt})
+         WHERE id = #{id} AND status IN ('OPEN', 'ACKNOWLEDGED')
+    </update>
+
+    <update id="startRecoveryCheck">
+        UPDATE device_alarm
+           SET recovery_check_started_at = #{startedAt}
+         WHERE id = #{id} AND status = 'PROCESSING'
+    </update>
+
+    <update id="resetRecoveryCheck">
+        UPDATE device_alarm
+           SET recovery_check_started_at = NULL
+         WHERE id = #{id} AND status = 'PROCESSING'
+    </update>
+
+    <update id="markRecovered">
+        UPDATE device_alarm
+           SET status = 'RECOVERED',
+               recovery_check_started_at = COALESCE(recovery_check_started_at, #{recoveryCheckStartedAt}),
+               recovered_at = #{recoveredAt}
+         WHERE id = #{id} AND status IN ('PROCESSING', 'ACKNOWLEDGED')
+    </update>
+
+    <update id="close">
+        UPDATE device_alarm
+           SET status = 'CLOSED', closed_at = #{closedAt}
+         WHERE id = #{id} AND status = 'RECOVERED'
+    </update>
+
+    <update id="escalate">
+        UPDATE device_alarm
+           SET escalation_level = #{escalationLevel}, escalated_at = #{escalatedAt}
+         WHERE id = #{id} AND status = 'OPEN'
+    </update>
+
+    <!--
+      规范 5 节：升级按 escalateAfterMinutes 计时，不是响应截止时间。
+      已升级过的必须再等一个 escalate 窗口，否则 30 秒一次的扫描会把级别无限抬高。
+    -->
+    <select id="findOverdue" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
+        SELECT a.*
+          FROM device_alarm a
+          JOIN alarm_rule r ON r.id = a.rule_id
+         WHERE a.status = 'OPEN'
+           AND a.acknowledged_at IS NULL
+           AND DATE_ADD(a.occurred_at, INTERVAL r.escalate_after_minutes MINUTE) &lt;= #{now}
+           AND (a.escalated_at IS NULL
+                OR DATE_ADD(a.escalated_at, INTERVAL r.escalate_after_minutes MINUTE) &lt;= #{now})
+         ORDER BY a.occurred_at
+    </select>
+
+    <select id="findRecoveryDue" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
+        SELECT * FROM device_alarm
+         WHERE status = 'PROCESSING'
+           AND recovery_check_started_at IS NOT NULL
+           AND DATE_ADD(recovery_check_started_at, INTERVAL recovery_check_minutes MINUTE) &lt;= #{now}
+         ORDER BY recovery_check_started_at
+    </select>
+
+    <select id="countInRange" resultType="long">
+        SELECT COUNT(*) FROM device_alarm
+        <where>
+            <if test="stationId != null">AND station_id_snapshot = #{stationId}</if>
+            <if test="from != null">AND occurred_at &gt;= #{from}</if>
+            <if test="to != null">AND occurred_at &lt; #{to}</if>
+            <if test="onlyOpen">AND status IN ('OPEN', 'ACKNOWLEDGED', 'PROCESSING')</if>
+            <if test="onlyOverdue">AND status = 'OPEN' AND acknowledged_at IS NULL AND response_deadline &lt; NOW(3)</if>
+        </where>
+    </select>
+</mapper>
