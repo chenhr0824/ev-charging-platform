@@ -13,6 +13,7 @@ import {
   createWorkOrder, fetchWorkOrders, repairWorkOrder, verifyWorkOrder
 } from '../../api/monitoring.js'
 import { actor } from '../../session.js'
+import { shortDateTime } from '../../utils/format.js'
 
 const loading = ref(false)
 const rows = ref([])
@@ -56,13 +57,6 @@ function canAct(row) {
   if (!canManage.value) return false
   return isAdmin.value || Number(row.assigneeAccountId) === myAccountId.value
 }
-
-function fmtTime(value) {
-  if (!value) return '—'
-  const s = String(value).replace('T', ' ')
-  return s.length >= 16 ? s.slice(5, 16) : s
-}
-
 function tip(text, type = 'info') {
   message.value = text
   messageType.value = type
@@ -177,7 +171,7 @@ onMounted(load)
       </template>
     </ElTableColumn>
     <ElTableColumn label="派单时间" width="105">
-      <template #default="{ row }">{{ fmtTime(row.assignedAt) }}</template>
+      <template #default="{ row }">{{ shortDateTime(row.assignedAt) }}</template>
     </ElTableColumn>
     <ElTableColumn label="操作" min-width="200">
       <template #default="{ row }">

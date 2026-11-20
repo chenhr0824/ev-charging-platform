@@ -12,6 +12,7 @@ import {
   acknowledgeAlarm, createWorkOrder, fetchAlarm, fetchAlarmEvents, fetchAlarms
 } from '../../api/monitoring.js'
 import { actor } from '../../session.js'
+import { shortDateTime } from '../../utils/format.js'
 
 const loading = ref(false)
 const rows = ref([])
@@ -42,13 +43,6 @@ const LEVEL_TAG = { CRITICAL: 'danger', MAJOR: 'warning', WARNING: 'info', INFO:
 const STATUS_TAG = {
   OPEN: 'danger', ACKNOWLEDGED: 'warning', PROCESSING: 'primary', RECOVERED: 'info', CLOSED: 'success'
 }
-
-function fmtTime(value) {
-  if (!value) return '—'
-  const s = String(value).replace('T', ' ')
-  return s.length >= 16 ? s.slice(5, 16) : s
-}
-
 function tip(text, type = 'info') {
   message.value = text
   messageType.value = type
@@ -161,10 +155,10 @@ onMounted(load)
       </template>
     </ElTableColumn>
     <ElTableColumn label="发生时间" width="105">
-      <template #default="{ row }">{{ fmtTime(row.occurredAt) }}</template>
+      <template #default="{ row }">{{ shortDateTime(row.occurredAt) }}</template>
     </ElTableColumn>
     <ElTableColumn label="响应截止" width="105">
-      <template #default="{ row }">{{ fmtTime(row.responseDeadline) }}</template>
+      <template #default="{ row }">{{ shortDateTime(row.responseDeadline) }}</template>
     </ElTableColumn>
     <ElTableColumn label="操作" min-width="170">
         <template v-if="canManage">
@@ -191,15 +185,15 @@ onMounted(load)
       ｜ 桩 {{ detail.pileId }}<span v-if="detail.gunId"> / 枪 {{ detail.gunId }}</span>
     </p>
     <p>
-      发生 {{ fmtTime(detail.occurredAt) }}
-      ｜ 响应截止 {{ fmtTime(detail.responseDeadline) }}
+      发生 {{ shortDateTime(detail.occurredAt) }}
+      ｜ 响应截止 {{ shortDateTime(detail.responseDeadline) }}
       ｜ 观察 {{ detail.recoveryCheckMinutes }} 分钟
       ｜ 升级 {{ detail.escalationLevel }} 次
     </p>
     <h3>事件时间线（{{ eventsTotal }} 条）</h3>
     <ul>
       <li v-for="e in events" :key="e.id">
-        {{ fmtTime(e.eventAt) }} — {{ e.eventType }}：{{ e.content || '—' }}
+        {{ shortDateTime(e.eventAt) }} — {{ e.eventType }}：{{ e.content || '—' }}
       </li>
     </ul>
     <ElButton @click="detailVisible = false">收起</ElButton>
