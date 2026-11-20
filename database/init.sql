@@ -71,3 +71,6 @@ ALTER TABLE coupon_redemption
 SELECT DATABASE() AS active_database, @@session.time_zone AS session_time_zone;
 SELECT TABLE_NAME FROM information_schema.TABLES
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME;
+
+-- A backend event idempotency support.
+SOURCE database/migrations/20261119_assets_event_receipt.sql;
