@@ -1,15 +1,26 @@
 package com.evcharging.monitoring.service;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PileHeartbeat;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.ReadingIngestRequest;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.AlarmRule;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.MonitorReading;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.AlarmRuleMapper;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.MonitorReadingMapper;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.PileHeartbeatMapper;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -70,7 +81,9 @@ public class MonitorReadingService {
         MonitorReading reading = new MonitorReading();
         reading.setPileId(request.pileId());
         reading.setGunId(request.gunId());
-        reading.setCollectedAt(request.collectedAt() == null ? LocalDateTime.now() : request.collectedAt());
+        reading.setCollectedAt(request.collectedAt() == null
+                ? TimeSupport.toDatabase(Instant.now())
+                : TimeSupport.toDatabase(request.collectedAt().toInstant()));
         reading.setOutputVoltageV(request.outputVoltageV());
         reading.setOutputCurrentA(request.outputCurrentA());
         reading.setPowerKw(request.powerKw());

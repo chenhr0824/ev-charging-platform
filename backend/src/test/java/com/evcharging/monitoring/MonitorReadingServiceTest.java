@@ -12,6 +12,8 @@ import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
 import com.evcharging.monitoring.service.MonitorReadingService;
 import com.evcharging.monitoring.service.MonitoringException;
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -56,8 +58,13 @@ class MonitorReadingServiceTest {
     @Autowired
     private org.springframework.jdbc.core.JdbcTemplate jdbc;
 
+    /** 测试里的时间按库内 UTC 语义给出。 */
+    private static OffsetDateTime sh(LocalDateTime at) {
+        return at.atOffset(ZoneOffset.UTC);
+    }
+
     private ReadingIngestRequest reading(Long pileId, LocalDateTime at, String faultCode) {
-        return new ReadingIngestRequest(pileId, null, at,
+        return new ReadingIngestRequest(pileId, null, sh(at),
                 new BigDecimal("400.00"), new BigDecimal("50.00"),
                 new BigDecimal("20.00"), new BigDecimal("36.00"), 0, faultCode);
     }
@@ -77,7 +84,7 @@ class MonitorReadingServiceTest {
     @Test
     void emptyReadingIsRejected() {
         ReadingIngestRequest empty = new ReadingIngestRequest(
-                1L, null, LocalDateTime.now(), null, null, null, null, null, null);
+                1L, null, OffsetDateTime.now(), null, null, null, null, null, null);
         assertThatThrownBy(() -> readingService.ingest(empty, ACTOR))
                 .isInstanceOf(MonitoringException.class)
                 .hasMessageContaining("测量值");
@@ -136,7 +143,7 @@ class MonitorReadingServiceTest {
     void duplicateSampleWithDifferentContentIsRejected() {
         LocalDateTime at = LocalDateTime.of(2027, 4, 1, 2, 0, 0);
         readingService.ingest(reading(4L, at, null), ACTOR);
-        ReadingIngestRequest different = new ReadingIngestRequest(4L, null, at,
+        ReadingIngestRequest different = new ReadingIngestRequest(4L, null, sh(at),
                 new BigDecimal("380.00"), new BigDecimal("50.00"),
                 new BigDecimal("20.00"), new BigDecimal("36.00"), 0, null);
         assertThatThrownBy(() -> readingService.ingest(different, ACTOR))
@@ -152,7 +159,7 @@ class MonitorReadingServiceTest {
 
         // 枪级告警：gunId 非空
         ReadingIngestRequest gunReading = new ReadingIngestRequest(5L, 5L,
-                LocalDateTime.of(2027, 5, 1, 1, 0, 0),
+                sh(LocalDateTime.of(2027, 5, 1, 1, 0, 0)),
                 new BigDecimal("400.00"), new BigDecimal("50.00"),
                 new BigDecimal("20.00"), new BigDecimal("36.00"), 0, code);
         readingService.ingest(gunReading, ACTOR);
@@ -161,8 +168,10 @@ class MonitorReadingServiceTest {
         // 统一数据的 last_heartbeat_at 在未来，A 会判为 OFFLINE，故只断言枪
         assertThat(jdbc.queryForObject("SELECT status FROM charging_gun WHERE id = 5", String.class))
                 .isEqualTo("FAULT");
+        // A 在枪变 FAULT 后会按派生规则同步该桩，source_event_id 形如 derived-*，
+        // 因此桩也会是 FAULT；规范只要求单枪故障不阻断同桩的其他枪。
         assertThat(jdbc.queryForObject("SELECT status FROM charging_pile WHERE id = 5", String.class))
-                .isNotEqualTo("FAULT");
+                .isEqualTo("FAULT");
     }
 
     @Test

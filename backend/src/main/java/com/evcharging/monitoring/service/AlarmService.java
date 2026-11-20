@@ -1,10 +1,16 @@
 package com.evcharging.monitoring.service;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.AlarmEvent;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.AlarmEventMapper;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -59,7 +65,7 @@ public class AlarmService {
     /** 确认响应：仅 OPEN 可确认，写首次响应时间。 */
     @Transactional
     public DeviceAlarm acknowledge(Long alarmId, Long actorAccountId, String comment) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         if (alarmMapper.acknowledge(alarmId, now) == 0) {
             DeviceAlarm existing = alarmMapper.findById(alarmId);
             if (existing == null) {
@@ -80,7 +86,7 @@ public class AlarmService {
         event.setAlarmId(alarmId);
         event.setEventType(eventType);
         event.setActorAccountId(actorAccountId);
-        event.setEventAt(LocalDateTime.now());
+        event.setEventAt(TimeSupport.toDatabase(Instant.now()));
         event.setContent(content);
         eventMapper.insert(event);
     }

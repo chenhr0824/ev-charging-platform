@@ -63,7 +63,7 @@ class MonitoringApiTest {
     @org.junit.jupiter.api.BeforeEach
     void alignTimeline() {
         stubActor(ACCOUNT_ID);
-        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        java.time.LocalDateTime now = com.evcharging.common.TimeSupport.toDatabase(java.time.Instant.now());
         jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ? "
                 + "WHERE id BETWEEN 11 AND 20", now.minusHours(3), now.minusHours(2));
         jdbc.update("UPDATE maintenance_work_order SET assigned_at = ?, accepted_at = NULL, "
@@ -207,8 +207,8 @@ class MonitoringApiTest {
     void readingsAcceptGunFilterAndIsoTime() throws Exception {
         mvc.perform(get("/api/monitor-readings")
                         .param("pileId", "1")
-                        .param("from", "2026-12-01T00:00:00")
-                        .param("to", "2026-12-05T00:00:00"))
+                        .param("from", "2026-12-01T00:00:00+08:00")
+                        .param("to", "2026-12-05T00:00:00+08:00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").isString());
     }
@@ -217,7 +217,7 @@ class MonitoringApiTest {
     void ingestReadingReturns201() throws Exception {
         mvc.perform(post("/api/monitor-readings")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"pileId\":1,\"collectedAt\":\"2027-03-01T02:00:00\","
+                        .content("{\"pileId\":1,\"collectedAt\":\"2027-03-01T02:00:00+08:00\","
                                 + "\"outputVoltageV\":\"400.00\",\"powerKw\":\"20.00\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.pileId").value("1"));
@@ -234,8 +234,8 @@ class MonitoringApiTest {
     @Test
     void summaryReturnsSixCounters() throws Exception {
         mvc.perform(get("/api/monitoring/summary")
-                        .param("from", "2026-11-01T00:00:00")
-                        .param("to", "2026-12-31T00:00:00"))
+                        .param("from", "2026-11-01T00:00:00+08:00")
+                        .param("to", "2026-12-31T00:00:00+08:00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.alarmCount").value("20"))
                 .andExpect(jsonPath("$.data.openAlarmCount").value("10"))

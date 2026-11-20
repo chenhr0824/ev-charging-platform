@@ -3,12 +3,19 @@ package com.evcharging.monitoring;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.MaintenanceWorkOrder;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.MonitoringException;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.WorkOrderService;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,7 +68,7 @@ class WorkOrderServiceTest {
      */
     @org.junit.jupiter.api.BeforeEach
     void alignTimeline() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         // 统一数据里告警 11-20 是 OPEN 却已有 ASSIGNED 工单；测试按"已派单"语义置为 PROCESSING
         jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
                 + "status = 'PROCESSING', acknowledged_at = ?, recovery_check_started_at = NULL, "

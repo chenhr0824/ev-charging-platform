@@ -1,10 +1,16 @@
 package com.evcharging.monitoring.controller;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.common.ApiResponse;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.membership.dto.CurrentActor;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.membership.service.facade.IdentityFacade;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.MonitoringSummary;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.MonitoringSummaryService;
+import java.time.OffsetDateTime;
 import java.time.LocalDateTime;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -29,10 +35,12 @@ public class MonitoringSummaryController {
     @GetMapping("/summary")
     public ApiResponse<MonitoringSummary> summary(
             @RequestParam(required = false) Long stationId,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to) {
+            @RequestParam OffsetDateTime from,
+            @RequestParam OffsetDateTime to) {
         CurrentActor actor = identityFacade.currentActor();
         identityFacade.requirePermission(actor, READ, null);
-        return new ApiResponse<>("OK", "成功", summaryService.build(stationId, from, to));
+        return new ApiResponse<>("OK", "成功", summaryService.build(stationId,
+                    TimeSupport.toDatabase(from.toInstant()),
+                    TimeSupport.toDatabase(to.toInstant())));
     }
 }

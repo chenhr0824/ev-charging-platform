@@ -1,13 +1,21 @@
 package com.evcharging.monitoring.service;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.MaintenanceWorkOrder;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.WorkOrderEvent;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.MaintenanceWorkOrderMapper;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.WorkOrderEventMapper;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,7 +69,7 @@ public class WorkOrderService {
         verifyDispatcher(actorAccountId);
         verifyAssigneeExists(assigneeAccountId);
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         MaintenanceWorkOrder order = new MaintenanceWorkOrder();
         order.setWorkOrderNo(nextWorkOrderNo(now));
         order.setAlarmId(alarmId);
@@ -141,7 +149,7 @@ public class WorkOrderService {
                 comment, null, null);
         DeviceAlarm alarm = alarmMapper.findById(order.getAlarmId());
         if (alarm != null && "PROCESSING".equals(alarm.getStatus())) {
-            alarmMapper.startRecoveryCheck(alarm.getId(), LocalDateTime.now());
+            alarmMapper.startRecoveryCheck(alarm.getId(), TimeSupport.toDatabase(Instant.now()));
             alarmService.writeEvent(alarm.getId(), "RECOVERY_CHECK_STARTED", actorAccountId,
                     "工单复核通过，开始 " + alarm.getRecoveryCheckMinutes() + " 分钟恢复观察");
         }
@@ -167,7 +175,7 @@ public class WorkOrderService {
             if (alarm.getRecoveryCheckStartedAt() == null) {
                 throw MonitoringException.stateConflict("告警尚未开始恢复观察，不能关闭");
             }
-            long elapsed = Duration.between(alarm.getRecoveryCheckStartedAt(), LocalDateTime.now()).toMinutes();
+            long elapsed = Duration.between(alarm.getRecoveryCheckStartedAt(), TimeSupport.toDatabase(Instant.now())).toMinutes();
             int required = alarm.getRecoveryCheckMinutes() == null ? 0 : alarm.getRecoveryCheckMinutes();
             if (elapsed < required) {
                 throw MonitoringException.stateConflict(
@@ -175,7 +183,7 @@ public class WorkOrderService {
             }
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         if (workOrderMapper.updateStatus(workOrderId, "VERIFIED", "CLOSED",
                 null, null, null, null, now, null, null) == 0) {
             throw MonitoringException.stateConflict("工单关闭失败，状态已变化");
@@ -228,7 +236,7 @@ public class WorkOrderService {
             throw MonitoringException.stateConflict(
                     "只允许从 " + expectStatus + " 流转到 " + targetStatus + "，当前状态：" + order.getStatus());
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         LocalDateTime accepted = "ACCEPTED".equals(targetStatus) ? now : null;
         LocalDateTime arrived = "ARRIVED".equals(targetStatus) ? now : null;
         LocalDateTime repaired = "REPAIRED".equals(targetStatus) ? now : null;
@@ -333,7 +341,7 @@ public class WorkOrderService {
         event.setFromStatus(from);
         event.setToStatus(to);
         event.setActorAccountId(actor);
-        event.setEventAt(LocalDateTime.now());
+        event.setEventAt(TimeSupport.toDatabase(Instant.now()));
         event.setContent(content);
         workOrderEventMapper.insert(event);
     }

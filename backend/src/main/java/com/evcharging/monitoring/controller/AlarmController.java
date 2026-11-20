@@ -1,17 +1,29 @@
 package com.evcharging.monitoring.controller;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.common.ApiResponse;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.membership.dto.CurrentActor;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.membership.service.facade.IdentityFacade;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.CommentRequest;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.CreateWorkOrderRequest;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.AlarmEvent;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.MaintenanceWorkOrder;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.AlarmService;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.WorkOrderService;
 import jakarta.validation.Valid;
+import java.time.OffsetDateTime;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -50,13 +62,16 @@ public class AlarmController {
             @RequestParam(required = false) Long stationId,
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String alarmLevel,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            @RequestParam(required = false) OffsetDateTime from,
+            @RequestParam(required = false) OffsetDateTime to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize) {
         require(READ);
         return new ApiResponse<>("OK", "成功",
-                alarmService.page(pileId, gunId, stationId, status, alarmLevel, from, to, page, pageSize));
+                alarmService.page(pileId, gunId, stationId, status, alarmLevel,
+                          from == null ? null : TimeSupport.toDatabase(from.toInstant()),
+                          to == null ? null : TimeSupport.toDatabase(to.toInstant()),
+                          page, pageSize));
     }
 
     @GetMapping("/active")
