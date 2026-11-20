@@ -19,6 +19,9 @@ import org.springframework.transaction.annotation.Transactional;
 public class AssetWorkflowService {
     private static final Set<String> TARGETS = Set.of("STATION", "PILE", "GUN");
     private static final Set<String> CHANGES = Set.of("MODIFY", "RETROFIT", "MIGRATE", "RETIRE", "DISABLE", "ENABLE");
+    private static final Set<String> ACCEPTANCE_RESULTS = Set.of("PASS", "FAIL");
+    private static final Set<String> TECHNICAL_FIELDS = Set.of("model", "ratedPowerKw", "gunCapacity",
+            "communicationProtocol", "gunNo", "gunType", "interfaceStandard", "maxPowerKw");
     private static final Map<String, Set<String>> EDITABLE = Map.of(
             "STATION", Set.of("stationName", "address", "longitude", "latitude", "parkingSpaces",
                     "businessHours", "parkingFeeStandard", "contactPhone", "remark"),
@@ -42,22 +45,41 @@ public class AssetWorkflowService {
 
     public Map<String, Object> createAcceptance(long pileId, Map<String, Object> body, AssetActor actor) {
         fields(body, Set.of("protocolTestResult", "protocolTestedAt", "acceptanceResult",
-                "configSnapshot", "acceptedAt", "notes"));
+                "configSnapshot", "acceptedAt", "notes", "nameplateCheckResult", "interfaceCheckResult"));
         target("PILE", pileId, actor, "assets:write");
         lockTargets("PILE", pileId, "MODIFY", Map.of());
         Map<String, Object> pile = target("PILE", pileId, actor, "assets:write");
-        String protocol = choice(body.get("protocolTestResult"), Set.of("PASS", "FAIL"));
-        String result = choice(body.get("acceptanceResult"), Set.of("PASS", "FAIL"));
+        if (pile.get("retired_at") != null) {
+            throw new AssetException(409, "INVALID_STATE_TRANSITION", "退役设备不能重新验收");
+        }
+        String protocol = choice(body.get("protocolTestResult"), ACCEPTANCE_RESULTS);
+        String result = choice(body.get("acceptanceResult"), ACCEPTANCE_RESULTS);
+        String nameplate = choice(body.get("nameplateCheckResult"), ACCEPTANCE_RESULTS);
+        String connection = choice(body.get("interfaceCheckResult"), ACCEPTANCE_RESULTS);
         Instant tested = instant(body.get("protocolTestedAt"));
         Instant accepted = instant(body.get("acceptedAt"));
         if (tested.isAfter(accepted) || accepted.isAfter(Instant.now())
-                || (result.equals("PASS") && !protocol.equals("PASS"))) {
+                || (result.equals("PASS") && !(protocol.equals("PASS") && nameplate.equals("PASS")
+                        && connection.equals("PASS")))) {
             throw invalid("协议测试结果、验收结果或时间顺序不合法");
         }
-        Map<String, Object> snapshot = object(body.get("configSnapshot"));
-        rejectSecrets(snapshot);
+        Map<String, Object> observations = object(body.getOrDefault("configSnapshot", Map.of()));
+        rejectSecrets(observations);
         validateConfiguration("PILE", pileId, pile, Map.of());
-        String notes = body.containsKey("notes") ? text(body.get("notes"), 1000) : "已记录协议联调及现场验收结果";
+        List<Map<String, Object>> guns = repository.query(
+                "SELECT id,gun_no,gun_type,interface_standard,max_power_kw FROM charging_gun "
+                        + "WHERE pile_id=? AND retired_at IS NULL ORDER BY gun_no,id", pileId);
+        if (result.equals("PASS") && guns.isEmpty()) throw invalid("通过验收前须登记至少一把充电枪");
+        Map<String, Object> snapshot = Map.of(
+                "model", pile.get("model"), "communicationProtocol", pile.get("communication_protocol"),
+                "ratedPowerKw", canonical(pile.get("rated_power_kw")), "gunCapacity", pile.get("gun_capacity"),
+                "guns", guns.stream().map(gun -> Map.of(
+                        "id", String.valueOf(gun.get("id")), "gunNo", gun.get("gun_no"), "gunType", gun.get("gun_type"),
+                        "interfaceStandard", gun.get("interface_standard"),
+                        "maxPowerKw", canonical(gun.get("max_power_kw")))).toList(),
+                "nameplateCheckResult", nameplate, "interfaceCheckResult", connection, "observations", observations);
+        String notes = body.containsKey("notes") ? text(body.get("notes"), 1000)
+                : "铭牌核对 " + nameplate + "，枪接口核对 " + connection;
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("pile_id", pileId);
         row.put("protocol_test_result", protocol);
@@ -92,6 +114,10 @@ public class AssetWorkflowService {
         Map<String, Object> current = target(type, id, actor, "assets:write");
         Map<String, Object> requested = new LinkedHashMap<>(object(body.get("requestedData")));
         validateRequested(type, operation, requested);
+        if (type.equals("PILE") && operation.equals("RETIRE")) {
+            lockTargets(type, id, operation, requested);
+            current = target(type, id, actor, "assets:write");
+        }
         // Encrypt phone updates before persisting the requested-data JSON snapshot.
         if (requested.containsKey("contactPhone") && requested.get("contactPhone") != null) {
             Map<String, Object> protectedPhone = new LinkedHashMap<>();
@@ -113,10 +139,21 @@ public class AssetWorkflowService {
     }
 
     @Transactional(readOnly = true)
+    public Map<String, Object> detailChange(long requestId, AssetActor actor) {
+        requireChangeReader(actor);
+        Map<String, Object> row = repository.get("asset_change_request", requestId, false);
+        String type = typeOf(row);
+        target(type, number(row.get(column(type) + "_id")), actor, "assets:read");
+        Map<String, Object> snapshot = repository.one(
+                "SELECT after_data FROM asset_change_applied_snapshot WHERE request_id=?", requestId);
+        if (snapshot != null) row.put("after_data", snapshot.get("after_data"));
+        return change(row);
+    }
+
+    @Transactional(readOnly = true)
     public Map<String, Object> pageChanges(Map<String, String> params, AssetActor actor) {
         fields(params, Set.of("status", "targetType", "targetId", "page", "pageSize"));
-        actor.require("assets:read", null);
-        if (actor.publicReader()) throw new AssetException(403, "FORBIDDEN", "变更申请仅向后台授权人员开放");
+        requireChangeReader(actor);
         StringBuilder where = new StringBuilder(" WHERE 1=1");
         List<Object> args = new ArrayList<>();
         if (params.containsKey("status")) {
@@ -150,9 +187,15 @@ public class AssetWorkflowService {
         Page page = page(params);
         args.add(page.size());
         args.add(page.offset());
-        return paged(repository.query("SELECT r.*" + from + where
+        return paged(repository.query("SELECT r.*,a.after_data" + from
+                        + " LEFT JOIN asset_change_applied_snapshot a ON a.request_id=r.id" + where
                         + " ORDER BY r.submitted_at DESC,r.id DESC LIMIT ? OFFSET ?", args.toArray())
                         .stream().map(this::change).toList(), total, page);
+    }
+
+    private void requireChangeReader(AssetActor actor) {
+        actor.require("assets:read", null);
+        if (actor.publicReader()) throw new AssetException(403, "FORBIDDEN", "变更申请仅向后台授权人员开放");
     }
 
     public Map<String, Object> reviewChange(long requestId, Map<String, Object> body, AssetActor actor) {
@@ -166,10 +209,10 @@ public class AssetWorkflowService {
         String type = typeOf(initial);
         long targetId = number(initial.get(column(type) + "_id"));
         target(type, targetId, actor, "assets:review");
-        Map<String, Object> requested = parseObject(initial.get("requested_data"));
         String operation = String.valueOf(initial.get("change_type"));
+        Map<String, Object> requested = storedRequest(type, operation, initial.get("requested_data"));
         // Device rows precede the request row, including both parents in a gun migration.
-        List<Long> gunIds = lockTargets(type, targetId, operation, requested);
+        List<Long> pileIds = lockTargets(type, targetId, operation, requested);
         Map<String, Object> request = repository.get("asset_change_request", requestId, true);
         if (!"PENDING".equals(request.get("status"))) {
             throw new AssetException(409, "INVALID_STATE_TRANSITION", "变更申请已经审核");
@@ -188,45 +231,65 @@ public class AssetWorkflowService {
             return change(repository.get("asset_change_request", requestId, false));
         }
         Map<String, Object> before = parseObject(request.get("before_data"));
+        Map<String, Object> currentSnapshot = snapshot(type, operation, current, requested);
         for (var entry : before.entrySet()) {
-            Object actual = entry.getKey().equals("contact_phone_fingerprint")
-                    ? phoneFingerprint(current.get("contact_phone_cipher")) : current.get(entry.getKey());
-            if (!Objects.equals(canonical(entry.getValue()), canonical(actual))) {
+            if (!Objects.equals(canonical(entry.getValue()), canonical(currentSnapshot.get(entry.getKey())))) {
                 throw new AssetException(409, "INVALID_STATE_TRANSITION", "资产已变更，请重新提交申请");
             }
         }
+        if ((type.equals("PILE") && operation.equals("RETIRE") && !before.containsKey("guns"))
+                || (changesConfiguration(type, operation, requested) && number(current.get("enabled")) == 1
+                && !before.containsKey("enabled"))) {
+            throw new AssetException(409, "VERSION_CONFLICT", "原申请未记录受影响的档案，请重新提交");
+        }
         validateRequested(type, operation, requested);
+        if (current.get("retired_at") != null || "RETIRED".equals(current.get("status"))) {
+            throw new AssetException(409, "INVALID_STATE_TRANSITION", "退役资产不能再次变更");
+        }
         Map<String, Object> mutation = mutation(type, operation, requested);
         validateConfiguration(type, targetId, current, mutation);
-        validateDestination(type, operation, mutation, actor);
-        if (Set.of("DISABLE", "RETIRE", "MIGRATE").contains(operation)
-                || downgraded(current, mutation)) requireNoActiveOrders(type, targetId);
-        if (operation.equals("ENABLE")) {
-            if (current.get("retired_at") != null || "RETIRED".equals(current.get("status"))) {
-                throw new AssetException(409, "INVALID_STATE_TRANSITION", "退役资产不能重新启用");
-            }
-            long pileId = type.equals("GUN") ? number(current.get("pile_id")) : targetId;
-            if (!type.equals("STATION") && !devices.hasValidAcceptance(pileId)) {
-                throw new AssetException(409, "ACCEPTANCE_REQUIRED", "设备配置必须通过验收后才能启用");
-            }
-            if (type.equals("PILE")) mutation.put("monitoring_started_at", now());
+        validateDestination(type, operation, current, mutation, actor);
+        boolean configurationChange = changesConfiguration(type, operation, requested);
+        if (Set.of("DISABLE", "RETIRE", "MIGRATE", "RETROFIT").contains(operation) || configurationChange) {
+            requireNoActiveOrders(type, targetId);
         }
+        if (operation.equals("RETROFIT") && (type.equals("STATION") ? "OPERATING".equals(current.get("status"))
+                : number(current.get("enabled")) == 1)) {
+            throw new AssetException(409, "INVALID_STATE_TRANSITION", "改造前必须先停用设施");
+        }
+        if (configurationChange) mutation.put("enabled", 0);
+        if (operation.equals("ENABLE")) {
+            validateEnable(type, current);
+            if (type.equals("PILE") && current.get("monitoring_started_at") == null) {
+                mutation.put("monitoring_started_at", now());
+            }
+        }
+        if (type.equals("PILE") && operation.equals("RETIRE")) {
+            for (var gun : repository.query(
+                    "SELECT id,version FROM charging_gun WHERE pile_id=? AND retired_at IS NULL ORDER BY id", targetId)) {
+                repository.update("charging_gun", number(gun.get("id")),
+                        Map.of("enabled", 0, "retired_at", mutation.get("retired_at"),
+                                "version", Math.incrementExact(number(gun.get("version")))));
+            }
+        }
+        if (!type.equals("STATION")) mutation.put("version", Math.incrementExact(number(current.get("version"))));
         repository.update(table(type), targetId, mutation);
+        String after = encode(snapshot(type, operation, repository.get(table(type), targetId, false), requested));
+        repository.saveAppliedChangeSnapshot(requestId, after);
         update.put("status", "APPLIED");
         update.put("applied_at", now());
         repository.update("asset_change_request", requestId, update);
-        // Applied configuration changes must be visible before acceptance and state recomputation.
-        refresh(gunIds, "CHANGE-" + requestId, actor);
-        if (type.equals("GUN") && operation.equals("MIGRATE")) {
-            devices.refreshPile(number(current.get("pile_id")), "ASSETS",
-                    "CHANGE-" + requestId + "-OLDPILE-" + current.get("pile_id"), actor);
+        for (long pileId : pileIds) {
+            devices.refreshPile(pileId, "ASSETS", "CHANGE-" + requestId + "-PILE-" + pileId, actor);
         }
-        return change(repository.get("asset_change_request", requestId, false));
+        Map<String, Object> applied = repository.get("asset_change_request", requestId, false);
+        applied.put("after_data", after);
+        return change(applied);
     }
 
     @Transactional(readOnly = true)
     public Map<String, Object> pageHistory(String type, long id, Map<String, String> params, AssetActor actor) {
-        fields(params, Set.of("from", "to", "page", "pageSize"));
+        fields(params, Set.of("from", "to", "sourceModule", "page", "pageSize"));
         if (actor.publicReader()) throw new AssetException(403, "FORBIDDEN", "设备审计历史仅向后台授权人员开放");
         if (!Set.of("PILE", "GUN").contains(type)) throw invalid("设备类型错误");
         target(type, id, actor, "assets:read");
@@ -239,6 +302,10 @@ public class AssetWorkflowService {
         if (from != null && to != null && !from.isBefore(to)) throw invalid("查询结束时间必须晚于开始时间");
         if (from != null) { where.append(" AND occurred_at>=?"); args.add(utc(from)); }
         if (to != null) { where.append(" AND occurred_at<?"); args.add(utc(to)); }
+        if (params.containsKey("sourceModule")) {
+            where.append(" AND source_module=?");
+            args.add(choice(params.get("sourceModule"), Set.of("ASSETS", "BILLING", "MONITORING")));
+        }
         long total = repository.count("SELECT COUNT(*) FROM " + name + where, args.toArray());
         Page page = page(params);
         args.add(page.size());
@@ -314,17 +381,18 @@ public class AssetWorkflowService {
                 throw new AssetException(409, "INVALID_STATE_TRANSITION", "充电桩归属已变化，请重试");
             }
         }
-        List<Long> gunIds = piles.isEmpty() ? List.of() : repository.query(
-                "SELECT id FROM charging_gun WHERE pile_id IN ("
-                        + String.join(",", Collections.nCopies(piles.size(), "?")) + ") ORDER BY id FOR UPDATE",
-                piles.toArray()).stream().map(gun -> number(gun.get("id"))).toList();
+        if (!piles.isEmpty()) {
+            repository.query("SELECT id FROM charging_gun WHERE pile_id IN ("
+                            + String.join(",", Collections.nCopies(piles.size(), "?")) + ") ORDER BY id FOR UPDATE",
+                    piles.toArray());
+        }
         if (type.equals("GUN")) {
             Map<String, Object> locked = repository.get("charging_gun", id, false);
             if (!Objects.equals(row.get("pile_id"), locked.get("pile_id"))) {
                 throw new AssetException(409, "INVALID_STATE_TRANSITION", "设备归属已变化，请重试");
             }
         }
-        return gunIds;
+        return List.copyOf(piles);
     }
 
     private Map<String, Object> mutation(String type, String operation, Map<String, Object> requested) {
@@ -354,9 +422,7 @@ public class AssetWorkflowService {
     }
 
     private void validateRequested(String type, String operation, Map<String, Object> requested) {
-        Set<String> allowed = Set.of("MODIFY", "RETROFIT").contains(operation) ? EDITABLE.get(type)
-                : operation.equals("MIGRATE") ? Set.of(PARENTS.get(type)) : Set.of();
-        fields(requested, allowed);
+        fields(requested, changeFields(type, operation));
         if (Set.of("MODIFY", "RETROFIT", "MIGRATE").contains(operation) && requested.isEmpty()) {
             throw invalid("变更字段不能为空");
         }
@@ -366,6 +432,30 @@ public class AssetWorkflowService {
             if (Set.of("commissionedOn", "remark").contains(key) && value == null) return;
             sqlValue(key, value);
         });
+    }
+
+    private Set<String> changeFields(String type, String operation) {
+        return switch (operation) {
+            case "MODIFY", "RETROFIT" -> EDITABLE.get(type);
+            case "MIGRATE" -> Set.of(PARENTS.get(type));
+            default -> Set.of();
+        };
+    }
+
+    private Map<String, Object> storedRequest(String type, String operation, Object data) {
+        Map<String, Object> fields = new LinkedHashMap<>(parseObject(data));
+        for (String field : changeFields(type, operation)) {
+            String previous = snake(field);
+            if (!previous.equals(field) && fields.containsKey(previous) && !fields.containsKey(field)) {
+                Object value = fields.remove(previous);
+                if (Set.of("ratedPowerKw", "maxPowerKw", "longitude", "latitude").contains(field)
+                        && value instanceof Number number) {
+                    value = new BigDecimal(number.toString()).toPlainString();
+                }
+                fields.put(field, value);
+            }
+        }
+        return fields;
     }
 
     private Object sqlValue(String key, Object value) {
@@ -386,13 +476,24 @@ public class AssetWorkflowService {
         };
     }
 
-    private void validateDestination(String type, String operation, Map<String, Object> mutation, AssetActor actor) {
+    private void validateDestination(String type, String operation, Map<String, Object> current,
+                                     Map<String, Object> mutation, AssetActor actor) {
         if (!operation.equals("MIGRATE")) return;
-        long id = number(mutation.get(snake(PARENTS.get(type))));
+        String parentColumn = snake(PARENTS.get(type));
+        long id = number(mutation.get(parentColumn));
+        if (id == number(current.get(parentColumn))) throw invalid("迁移目标必须与当前归属不同");
         if (type.equals("STATION")) {
             repository.get("operator", id, false);
             actor.requireOperator(id);
-        } else target(type.equals("PILE") ? "STATION" : "PILE", id, actor, "assets:review");
+            return;
+        }
+        Map<String, Object> destination = target(type.equals("PILE") ? "STATION" : "PILE",
+                id, actor, "assets:review");
+        Map<String, Object> station = type.equals("PILE") ? destination
+                : repository.get("station", number(destination.get("station_id")), false);
+        if ("RETIRED".equals(station.get("status")) || destination.get("retired_at") != null) {
+            throw new AssetException(409, "INVALID_STATE_TRANSITION", "迁移目标已退役");
+        }
     }
 
     private void validateConfiguration(String type, long id, Map<String, Object> current, Map<String, Object> mutation) {
@@ -400,43 +501,89 @@ public class AssetWorkflowService {
         candidate.putAll(mutation);
         if (type.equals("STATION")) return;
         if (type.equals("PILE")) {
-            long configured = repository.count("SELECT COUNT(*) FROM charging_gun WHERE pile_id=? AND retired_at IS NULL", id);
-            if (configured > number(candidate.get("gun_capacity"))
-                    || sumPower(id, null).compareTo(new BigDecimal(candidate.get("rated_power_kw").toString())) > 0) {
+            Map<String, Object> limits = repository.one("SELECT COUNT(*) AS gun_count,"
+                    + " COALESCE(MAX(gun_no),0) AS max_gun_no, COALESCE(MAX(max_power_kw),0) AS max_gun_power"
+                    + " FROM charging_gun WHERE pile_id=?", id);
+            long capacity = number(candidate.get("gun_capacity"));
+            if (number(limits.get("gun_count")) > capacity || number(limits.get("max_gun_no")) > capacity
+                    || new BigDecimal(limits.get("max_gun_power").toString())
+                    .compareTo(new BigDecimal(candidate.get("rated_power_kw").toString())) > 0) {
                 throw invalid("枪数量或配置功率超出充电桩容量");
             }
             Object commissioned = candidate.get("commissioned_on");
-            if (commissioned != null && date(candidate.get("warranty_expires_on")).isBefore(date(commissioned))) {
-                throw invalid("质保截止日期不能早于投运日期");
+            if (commissioned != null && (date(commissioned).isAfter(LocalDate.now(ZoneOffset.UTC))
+                    || date(candidate.get("warranty_expires_on")).isBefore(date(commissioned)))) {
+                throw invalid("投运日期不得晚于今天或质保截止日期");
+            }
+            if (mutation.containsKey("commissioned_on")) {
+                LocalDate firstAcceptance = firstPassingAcceptance(id);
+                if (commissioned == null && current.get("commissioned_on") != null) {
+                    throw invalid("已登记的投运日期不能清空");
+                }
+                if (commissioned != null && firstAcceptance != null && date(commissioned).isBefore(firstAcceptance)) {
+                    throw invalid("投运日期不得早于首次验收通过日");
+                }
             }
         } else {
             long pileId = number(candidate.get("pile_id"));
             Map<String, Object> pile = repository.get("charging_pile", pileId, false);
-            long otherCount = repository.count("SELECT COUNT(*) FROM charging_gun WHERE pile_id=? AND id<>? AND retired_at IS NULL", pileId, id);
-            if (candidate.get("retired_at") == null && (otherCount + 1 > number(pile.get("gun_capacity"))
-                    || sumPower(pileId, id).add(new BigDecimal(candidate.get("max_power_kw").toString()))
-                    .compareTo(new BigDecimal(pile.get("rated_power_kw").toString())) > 0)) {
+            long capacity = number(pile.get("gun_capacity"));
+            long gunNo = number(candidate.get("gun_no"));
+            long otherCount = repository.count("SELECT COUNT(*) FROM charging_gun WHERE pile_id=? AND id<>?", pileId, id);
+            if (otherCount + 1 > capacity || gunNo > capacity || new BigDecimal(candidate.get("max_power_kw").toString())
+                    .compareTo(new BigDecimal(pile.get("rated_power_kw").toString())) > 0) {
                 throw invalid("枪数量或配置功率超出目标充电桩容量");
             }
-            if (candidate.get("retired_at") == null && pile.get("retired_at") != null) {
+            if (repository.count("SELECT COUNT(*) FROM charging_gun WHERE pile_id=? AND gun_no=? AND id<>?",
+                    pileId, gunNo, id) > 0) {
+                throw new AssetException(409, "STATE_CONFLICT", "充电枪序号已存在");
+            }
+            if (pile.get("retired_at") != null) {
                 throw new AssetException(409, "INVALID_STATE_TRANSITION", "不能配置到已退役充电桩");
             }
         }
     }
 
-    private BigDecimal sumPower(long pileId, Long excludeGun) {
-        Map<String, Object> row = excludeGun == null
-                ? repository.one("SELECT COALESCE(SUM(max_power_kw),0) AS total FROM charging_gun WHERE pile_id=? AND retired_at IS NULL", pileId)
-                : repository.one("SELECT COALESCE(SUM(max_power_kw),0) AS total FROM charging_gun WHERE pile_id=? AND id<>? AND retired_at IS NULL", pileId, excludeGun);
-        return new BigDecimal(row.get("total").toString());
+    private boolean changesConfiguration(String type, String operation, Map<String, Object> requested) {
+        return !type.equals("STATION") && (operation.equals("MIGRATE") || operation.equals("RETROFIT")
+                || (operation.equals("MODIFY") && requested.keySet().stream().anyMatch(TECHNICAL_FIELDS::contains)));
     }
 
-    private boolean downgraded(Map<String, Object> current, Map<String, Object> mutation) {
-        for (String key : Set.of("rated_power_kw", "max_power_kw", "gun_capacity")) {
-            if (mutation.containsKey(key) && new BigDecimal(mutation.get(key).toString())
-                    .compareTo(new BigDecimal(current.get(key).toString())) < 0) return true;
+    private void validateEnable(String type, Map<String, Object> current) {
+        Map<String, Object> station = current;
+        if (!type.equals("STATION")) {
+            Map<String, Object> pile = type.equals("PILE") ? current
+                    : repository.get("charging_pile", number(current.get("pile_id")), false);
+            long pileId = number(pile.get("id"));
+            if (!devices.hasValidAcceptance(pileId)) {
+                throw new AssetException(409, "ACCEPTANCE_REQUIRED", "设备配置必须通过验收后才能启用");
+            }
+            LocalDate firstAcceptance = firstPassingAcceptance(pileId);
+            Object commissioned = pile.get("commissioned_on");
+            if (commissioned == null || firstAcceptance == null || date(commissioned).isBefore(firstAcceptance)
+                    || date(commissioned).isAfter(LocalDate.now(ZoneOffset.UTC))) {
+                throw new AssetException(409, "INVALID_STATE_TRANSITION", "充电桩投运日期须在首次验收通过日至今天之间");
+            }
+            if (type.equals("GUN") && (number(pile.get("enabled")) != 1 || pile.get("retired_at") != null)) {
+                throw new AssetException(409, "INVALID_STATE_TRANSITION", "所属充电桩未启用或已退役");
+            }
+            station = repository.get("station", number(pile.get("station_id")), false);
+            if (!"OPERATING".equals(station.get("status"))) {
+                throw new AssetException(409, "INVALID_STATE_TRANSITION", "所属场站尚未运营");
+            }
         }
-        return false;
+        Map<String, Object> operator = repository.get("operator", number(station.get("operator_id")), false);
+        if (number(operator.get("enabled")) != 1) {
+            throw new AssetException(409, "INVALID_STATE_TRANSITION", "所属运营商已停用");
+        }
+    }
+
+    private LocalDate firstPassingAcceptance(long pileId) {
+        Map<String, Object> result = repository.one(
+                "SELECT DATE(MIN(accepted_at)) AS accepted_on FROM pile_acceptance "
+                        + "WHERE pile_id=? AND protocol_test_result='PASS' AND acceptance_result='PASS'", pileId);
+        Object accepted = result.get("accepted_on");
+        return accepted == null ? null : date(accepted);
     }
 
     private void requireNoActiveOrders(String type, long id) {
@@ -451,17 +598,14 @@ public class AssetWorkflowService {
         }
     }
 
-    private void refresh(List<Long> gunIds, String prefix, AssetActor actor) {
-        for (long id : gunIds) devices.refreshAvailability(id, "ASSETS", prefix + "-" + id, actor);
-    }
-
     private Map<String, Object> snapshot(String type, String operation, Map<String, Object> current,
                                          Map<String, Object> requested) {
         Map<String, Object> result = new LinkedHashMap<>();
         Set<String> columns = new LinkedHashSet<>();
         columns.add(snake(PARENTS.get(type)));
         if (!type.equals("STATION")) columns.add("retired_at");
-        if (Set.of("ENABLE", "DISABLE", "RETIRE").contains(operation)) {
+        if (Set.of("ENABLE", "DISABLE", "RETIRE").contains(operation)
+                || changesConfiguration(type, operation, requested)) {
             columns.add(type.equals("STATION") ? "status" : "enabled");
         }
         for (String key : requested.keySet()) {
@@ -471,6 +615,17 @@ public class AssetWorkflowService {
             } else columns.add(snake(key));
         }
         for (String key : columns) result.put(key, canonical(current.get(key)));
+        if (type.equals("PILE") && operation.equals("RETIRE")) {
+            List<Map<String, Object>> guns = repository.query(
+                    "SELECT id,enabled,retired_at FROM charging_gun WHERE pile_id=? ORDER BY id", current.get("id"));
+            result.put("guns", guns.stream().map(gun -> {
+                Map<String, Object> configuration = new LinkedHashMap<>();
+                configuration.put("id", canonical(gun.get("id")));
+                configuration.put("enabled", canonical(gun.get("enabled")));
+                configuration.put("retired_at", canonical(gun.get("retired_at")));
+                return configuration;
+            }).toList());
+        }
         return result;
     }
 
@@ -497,6 +652,7 @@ public class AssetWorkflowService {
         result.put("target_id", row.get(column(type) + "_id"));
         result.remove("station_id"); result.remove("pile_id"); result.remove("gun_id");
         result.put("before_data", parseObject(row.get("before_data")));
+        if (row.get("after_data") != null) result.put("after_data", parseObject(row.get("after_data")));
         Map<String, Object> requested = new LinkedHashMap<>(parseObject(row.get("requested_data")));
         if (requested.get("contactPhone") instanceof Map<?, ?> phone) requested.put("contactPhone", phone.get("mask"));
         result.put("requested_data", requested);

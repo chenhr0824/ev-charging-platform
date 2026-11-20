@@ -32,6 +32,10 @@ public class AssetController {
     public Object operators(@RequestParam Map<String,String> query, HttpServletRequest request) {
         return ok(dto.page("OPERATOR", catalog.page("OPERATOR", null, query, identity.currentActor(request))));
     }
+    @GetMapping("/operators/{id}")
+    public Object operator(@PathVariable long id, HttpServletRequest request) {
+        return ok(dto.dto("OPERATOR", catalog.detail("OPERATOR", id, identity.currentActor(request))));
+    }
     @PostMapping("/operators")
     public Object createOperator(@RequestBody Map<String,Object> body, HttpServletRequest request) {
         return created("OPERATOR", catalog.create("OPERATOR", body, identity.currentActor(request)));
@@ -99,6 +103,10 @@ public class AssetController {
     @GetMapping("/asset-change-requests")
     public Object changes(@RequestParam Map<String,String> query, HttpServletRequest request) {
         return ok(dto.page("CHANGE", workflow.pageChanges(query, identity.currentActor(request))));
+    }
+    @GetMapping("/asset-change-requests/{id}")
+    public Object changeDetail(@PathVariable long id, HttpServletRequest request) {
+        return ok(dto.dto("CHANGE", workflow.detailChange(id, identity.currentActor(request))));
     }
     @PostMapping("/asset-change-requests/{id}/review")
     public Object review(@PathVariable long id, @RequestBody Map<String,Object> body, HttpServletRequest request) {

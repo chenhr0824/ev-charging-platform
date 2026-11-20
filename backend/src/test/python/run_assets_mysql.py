@@ -60,6 +60,7 @@ with (run / "server.log").open("wb") as server_log:
         for migration in sorted((root / "database/migrations").glob("*assets*.sql")):
             execute("USE ev_charging;\n" + migration.read_text(encoding="utf-8-sig"))
         execute((root / "database/seed/unified.sql").read_text(encoding="utf-8-sig"))
+        execute((root / "database/objects/assets.sql").read_text(encoding="utf-8-sig"))
         verification = execute((root / "database/seed/verify_unified.sql").read_text(encoding="utf-8-sig"))
         check_rows = []
         lines = verification.splitlines()
@@ -71,7 +72,7 @@ with (run / "server.log").open("wb") as server_log:
         (run / "unified-verification.txt").write_text(verification, encoding="utf-8")
         execute("USE ev_charging;\n" + (root / "database/seed/membership_rbac.sql").read_text(encoding="utf-8-sig"))
         maven = [args.maven, "-f", str(root / "backend/pom.xml"),
-                 "-Dassets.mysql.tests=true",
+                 "-Dtest=com.evcharging.assets.*Test", "-Dassets.mysql.tests=true",
                  f"-Dassets.test.url=jdbc:mysql://127.0.0.1:{port}/ev_charging?connectionTimeZone=UTC",
                  "test"]
         agent = pathlib.Path.home() / ".m2/repository/net/bytebuddy/byte-buddy-agent/1.17.8/byte-buddy-agent-1.17.8.jar"
@@ -82,13 +83,18 @@ with (run / "server.log").open("wb") as server_log:
             result = subprocess.run(maven, cwd=root, stdout=output, stderr=subprocess.STDOUT)
         summaries = []
         for report in (target / "surefire-reports").glob("TEST-*.xml"):
-            if report.stat().st_mtime < tests_started: continue
+            if not report.name.startswith("TEST-com.evcharging.assets.") or report.stat().st_mtime < tests_started:
+                continue
             suite = ET.parse(report).getroot()
             summaries.append({key: suite.attrib.get(key, "") for key in
                               ("name", "tests", "failures", "errors", "skipped")})
         (run / "results.txt").write_text(version + "\n" + "\n".join(map(str, summaries)), encoding="utf-8")
         print("Test evidence:", run)
         print("\n".join(map(str, summaries)))
+        expected = {p.stem for p in (root / "backend/src/test/java/com/evcharging/assets").glob("*Test.java")}
+        reported = {summary["name"].rsplit(".", 1)[-1] for summary in summaries}
+        if not result.returncode and (expected != reported or any(suite["skipped"] != "0" for suite in summaries)):
+            raise RuntimeError("A test reports are incomplete or contain skipped tests")
         if result.returncode:
             print((run / "tests.log").read_text(encoding="utf-8", errors="replace")[-14000:])
             raise SystemExit(result.returncode)

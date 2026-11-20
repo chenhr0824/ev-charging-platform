@@ -45,6 +45,17 @@ public class AssetRepository {
         if (row == null) throw new AssetException(404, "RESOURCE_NOT_FOUND", "资源不存在");
         return row;
     }
+    public Map<String, Object> current(String name, long id) {
+        Map<String, Object> row = one("SELECT * FROM " + table(name) + " WHERE id = ? FOR SHARE", id);
+        if (row == null) throw new AssetException(404, "RESOURCE_NOT_FOUND", "资源不存在");
+        return row;
+    }
+
+    public void saveAppliedChangeSnapshot(long requestId, String afterData) {
+        jdbc.update("INSERT INTO asset_change_applied_snapshot(request_id, after_data) VALUES (?, ?)",
+                requestId, afterData);
+    }
+
     public long insert(String name, Map<String,Object> values) {
         List<String> columns = new ArrayList<>(values.keySet());
         String sql = "INSERT INTO " + table(name) + " ("

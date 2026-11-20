@@ -3,6 +3,8 @@ package com.evcharging.assets;
 import com.evcharging.assets.security.AssetActor;
 import com.evcharging.assets.service.AssetException;
 import com.evcharging.assets.service.AssetWorkflowService;
+import com.evcharging.assets.service.facade.AssetFacade;
+import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,7 @@ class AssetWorkflowMysqlTest {
     private static final AssetActor REVIEWER = new AssetActor(42L, Set.of("ADMIN"),
             Set.of("assets:read", "assets:write", "assets:review"), true, Set.of());
     @Autowired AssetWorkflowService workflow;
+    @Autowired AssetFacade devices;
     @Autowired JdbcTemplate jdbc;
 
     @BeforeEach
@@ -34,12 +37,33 @@ class AssetWorkflowMysqlTest {
         jdbc.update("INSERT INTO operator(id,operator_code,operator_name,enabled) VALUES(910001,'WF-OP','Workflow',1)");
         jdbc.update("INSERT INTO station(id,station_code,operator_id,station_name,address,longitude,latitude,parking_spaces,business_hours,parking_fee_standard,status) VALUES(910001,'WF-ST',910001,'Before','Test',0,0,2,'24h','Free','OPERATING')");
         jdbc.update("INSERT INTO charging_pile(id,pile_code,station_id,model,rated_power_kw,gun_capacity,communication_protocol,warranty_expires_on,status,enabled) VALUES(910001,'WF-P',910001,'Model',120,2,'OCPP','2030-01-01','OFFLINE',0)");
-        jdbc.update("INSERT INTO charging_gun(id,gun_code,pile_id,gun_no,gun_type,interface_standard,max_power_kw,status,enabled) VALUES(910001,'WF-G',910001,1,'DC_FAST','GB/T',60,'OFFLINE',0)");
+        jdbc.update("INSERT INTO charging_gun(id,gun_code,pile_id,gun_no,gun_type,interface_standard,max_power_kw,status,enabled,created_at) VALUES(910001,'WF-G',910001,1,'DC_FAST','GB/T',60,'OFFLINE',0,UTC_TIMESTAMP(3) - INTERVAL 1 DAY)");
     }
 
     private long request(String type, String operation, Map<String,Object> data) {
         return ((Number) workflow.createChange(Map.of("targetType",type,"targetId",String.valueOf(ID),
                 "changeType",operation,"requestedData",data,"reason","Workflow test"),APPLICANT).get("id")).longValue();
+    }
+
+    private Map<String, Object> acceptanceBody(String result) {
+        Instant accepted = Instant.now();
+        return new HashMap<>(Map.of("protocolTestResult", result, "protocolTestedAt", accepted.minusSeconds(1).toString(),
+                "acceptanceResult", result, "configSnapshot", Map.of("ratedPowerKw", "999.00"),
+                "acceptedAt", accepted.toString(), "nameplateCheckResult", result, "interfaceCheckResult", result));
+    }
+
+    private void approve(String type, String operation) {
+        workflow.reviewChange(request(type, operation, Map.of()), Map.of("decision", "APPROVE"), REVIEWER);
+    }
+
+    private void assertIdleRuntime() {
+        assertEquals("IDLE", jdbc.queryForObject("SELECT status FROM charging_pile WHERE id=?", String.class, ID));
+        assertEquals("IDLE", jdbc.queryForObject("SELECT status FROM charging_gun WHERE id=?", String.class, ID));
+    }
+
+    private long statusTransitions() {
+        return jdbc.queryForObject("SELECT (SELECT COUNT(*) FROM pile_status_history WHERE pile_id=?)"
+                + " + (SELECT COUNT(*) FROM gun_status_history WHERE gun_id=?)", Long.class, ID, ID);
     }
 
     @Test
@@ -49,6 +73,8 @@ class AssetWorkflowMysqlTest {
         assertEquals("APPLIED",result.get("status"));
         assertEquals("After",jdbc.queryForObject("SELECT station_name FROM station WHERE id=?",String.class,ID));
         assertEquals(42L,((Number)result.get("reviewer_account_id")).longValue());
+        assertEquals(result.get("after_data"), workflow.detailChange(id, APPLICANT).get("after_data"));
+        assertEquals("After", ((Map<?, ?>) result.get("after_data")).get("station_name"));
         assertEquals(409,assertThrows(AssetException.class,
                 ()->workflow.reviewChange(id,Map.of("decision","APPROVE"),REVIEWER)).status());
     }
@@ -87,12 +113,14 @@ class AssetWorkflowMysqlTest {
 
     @Test
     void acceptanceValidatesAndCreatesWithServerInspector() {
-        String accepted=java.time.Instant.now().minusSeconds(1).toString();
-        Map<String,Object> body=new HashMap<>(Map.of("protocolTestResult","PASS","protocolTestedAt",accepted,
-                "acceptanceResult","PASS","configSnapshot",Map.of("ratedPowerKw","120.00"),"acceptedAt",accepted));
+        Map<String,Object> body=acceptanceBody("PASS");
         Map<String,Object> result=workflow.createAcceptance(ID,body,APPLICANT);
         assertEquals(41L,((Number)result.get("inspector_account_id")).longValue());
         assertNotNull(result.get("notes"));
+        Map<?, ?> snapshot = (Map<?, ?>) result.get("config_snapshot");
+        assertEquals("120", snapshot.get("ratedPowerKw"));
+        assertEquals("PASS", snapshot.get("nameplateCheckResult"));
+        assertEquals(1, ((List<?>) snapshot.get("guns")).size());
         body.put("protocolTestResult","FAIL");
         assertEquals(400,assertThrows(AssetException.class,
                 ()->workflow.createAcceptance(ID,body,APPLICANT)).status());
@@ -128,10 +156,93 @@ class AssetWorkflowMysqlTest {
         long id=request("GUN","ENABLE",Map.of());
         assertEquals("ACCEPTANCE_REQUIRED",assertThrows(AssetException.class,
                 ()->workflow.reviewChange(id,Map.of("decision","APPROVE"),REVIEWER)).code());
-        String accepted=java.time.Instant.now().minusSeconds(1).toString();
+        Map<String, Object> body = acceptanceBody("PASS");
+        body.put("configSnapshot", Map.of("password","must not persist"));
         assertEquals(400,assertThrows(AssetException.class,()->workflow.createAcceptance(ID,
-                Map.of("protocolTestResult","PASS","protocolTestedAt",accepted,"acceptanceResult","PASS",
-                        "configSnapshot",Map.of("password","must not persist"),"acceptedAt",accepted),APPLICANT)).status());
+                body,APPLICANT)).status());
+    }
+
+    @Test
+    void failedAcceptanceAndRetrofitRequireANewPassBeforeEnabling() {
+        long enable = request("PILE", "ENABLE", Map.of());
+        jdbc.update("UPDATE charging_pile SET commissioned_on=UTC_DATE() WHERE id=?", ID);
+        workflow.createAcceptance(ID, acceptanceBody("FAIL"), APPLICANT);
+        assertEquals("ACCEPTANCE_REQUIRED", assertThrows(AssetException.class,
+                () -> workflow.reviewChange(enable, Map.of("decision", "APPROVE"), REVIEWER)).code());
+        workflow.createAcceptance(ID, acceptanceBody("PASS"), APPLICANT);
+        workflow.reviewChange(enable, Map.of("decision", "APPROVE"), REVIEWER);
+
+        long retrofitWhileEnabled = request("PILE", "RETROFIT", Map.of("communicationProtocol", "OCPP2"));
+        assertThrows(AssetException.class,
+                () -> workflow.reviewChange(retrofitWhileEnabled, Map.of("decision", "APPROVE"), REVIEWER));
+        workflow.reviewChange(request("PILE", "DISABLE", Map.of()), Map.of("decision", "APPROVE"), REVIEWER);
+        long retrofit = request("PILE", "RETROFIT", Map.of("communicationProtocol", "OCPP2"));
+        workflow.reviewChange(retrofit, Map.of("decision", "APPROVE"), REVIEWER);
+        long reenable = request("PILE", "ENABLE", Map.of());
+        assertEquals("ACCEPTANCE_REQUIRED", assertThrows(AssetException.class,
+                () -> workflow.reviewChange(reenable, Map.of("decision", "APPROVE"), REVIEWER)).code());
+        workflow.createAcceptance(ID, acceptanceBody("PASS"), APPLICANT);
+        assertEquals("APPLIED", workflow.reviewChange(reenable, Map.of("decision", "APPROVE"), REVIEWER).get("status"));
+    }
+
+    @Test
+    void disablingAndReenablingOnlineAssetsOnlyChangesAvailability() {
+        jdbc.update("UPDATE charging_pile SET commissioned_on=UTC_DATE() WHERE id=?", ID);
+        workflow.createAcceptance(ID, acceptanceBody("PASS"), APPLICANT);
+        devices.recordHeartbeat(ID, Instant.now());
+        approve("PILE", "ENABLE");
+        approve("GUN", "ENABLE");
+        assertIdleRuntime();
+        assertNull(devices.unavailableReason(ID));
+        long historyBefore = statusTransitions();
+
+        approve("GUN", "DISABLE");
+        assertIdleRuntime();
+        assertEquals("DEVICE_DISABLED", devices.unavailableReason(ID));
+        approve("GUN", "ENABLE");
+        assertNull(devices.unavailableReason(ID));
+
+        approve("PILE", "DISABLE");
+        assertIdleRuntime();
+        assertEquals("DEVICE_DISABLED", devices.unavailableReason(ID));
+        approve("PILE", "ENABLE");
+        assertIdleRuntime();
+        assertNull(devices.unavailableReason(ID));
+        assertEquals(historyBefore, statusTransitions());
+    }
+
+    @Test
+    void migrationBlocksChargingAndPreservesOriginalOrderAttribution() {
+        long migration = request("PILE", "MIGRATE", Map.of("stationId", "2"));
+        jdbc.update("INSERT INTO charging_order(order_no,user_id,vehicle_id,gun_id,station_id_snapshot,"
+                + "operator_id_snapshot,quota_period_start,start_time,status) "
+                + "VALUES('WF-MIGRATE',1,1,?,?,?,'2026-11-01',UTC_TIMESTAMP(3),'CHARGING')", ID, ID, ID);
+        assertEquals("ACTIVE_ORDER_EXISTS", assertThrows(AssetException.class,
+                () -> workflow.reviewChange(migration, Map.of("decision", "APPROVE"), REVIEWER)).code());
+        jdbc.update("UPDATE charging_order SET status='PENDING_PAYMENT',end_time=UTC_TIMESTAMP(3) WHERE order_no='WF-MIGRATE'");
+        workflow.reviewChange(migration, Map.of("decision", "APPROVE"), REVIEWER);
+        assertEquals(2L, jdbc.queryForObject("SELECT station_id FROM charging_pile WHERE id=?", Long.class, ID));
+        assertEquals(ID, jdbc.queryForObject(
+                "SELECT station_id_snapshot FROM charging_order WHERE order_no='WF-MIGRATE'", Long.class));
+        assertEquals(ID, jdbc.queryForObject(
+                "SELECT operator_id_snapshot FROM charging_order WHERE order_no='WF-MIGRATE'", Long.class));
+    }
+
+    @Test
+    void pileRetirementRetainsGunRecordsAndPreventsReenable() {
+        devices.recordHeartbeat(ID, Instant.now());
+        assertIdleRuntime();
+        long historyBefore = statusTransitions();
+        long retirement = request("PILE", "RETIRE", Map.of());
+        workflow.reviewChange(retirement, Map.of("decision", "APPROVE"), REVIEWER);
+        assertEquals(1, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM charging_gun WHERE id=? AND retired_at IS NOT NULL AND enabled=0", Integer.class, ID));
+        assertIdleRuntime();
+        assertNotNull(devices.unavailableReason(ID));
+        assertEquals(historyBefore, statusTransitions());
+        long enable = request("PILE", "ENABLE", Map.of());
+        assertEquals("INVALID_STATE_TRANSITION", assertThrows(AssetException.class,
+                () -> workflow.reviewChange(enable, Map.of("decision", "APPROVE"), REVIEWER)).code());
     }
 
     @Test
@@ -141,6 +252,8 @@ class AssetWorkflowMysqlTest {
         Map<String,Object> page=workflow.pageHistory("GUN",ID,
                 Map.of("from","2026-11-01T00:00:00Z","to","2026-11-02T00:00:00Z"),APPLICANT);
         assertEquals(1L,page.get("total"));
+        assertEquals(2L, workflow.pageHistory("GUN", ID, Map.of("sourceModule", "ASSETS"), APPLICANT).get("total"));
+        assertEquals(0L, workflow.pageHistory("GUN", ID, Map.of("sourceModule", "BILLING"), APPLICANT).get("total"));
     }
 
     @Test
