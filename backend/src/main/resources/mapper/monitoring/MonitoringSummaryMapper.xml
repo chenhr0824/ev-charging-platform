@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd"><mapper namespace="com.evcharging.monitoring.mapper.MonitoringSummaryMapper">
+    <select id="countReadings" resultType="long">
+        SELECT COUNT(*)
+          FROM monitor_reading r
+          JOIN charging_pile p ON p.id = r.pile_id
+        <where>
+            <if test="stationId != null">AND p.station_id = #{stationId}</if>
+            <if test="from != null">AND r.collected_at &gt;= #{from}</if>
+            <if test="to != null">AND r.collected_at &lt; #{to}</if>
+        </where>
+    </select>
+
+    <!-- 工单按 assignedAt 筛选，场站通过告警快照关联 -->
+    <select id="countWorkOrders" resultType="long">
+        SELECT COUNT(*)
+          FROM maintenance_work_order w
+          JOIN device_alarm a ON a.id = w.alarm_id
+        <where>
+            <if test="stationId != null">AND a.station_id_snapshot = #{stationId}</if>
+            <if test="from != null">AND w.assigned_at &gt;= #{from}</if>
+            <if test="to != null">AND w.assigned_at &lt; #{to}</if>
+            <if test="status != null and status != ''">AND w.status = #{status}</if>
+        </where>
+    </select>
+</mapper>

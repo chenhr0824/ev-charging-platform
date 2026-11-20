@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd"><mapper namespace="com.evcharging.monitoring.mapper.AlarmEventMapper">
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO alarm_event (alarm_id, event_type, actor_account_id, event_at, content)
+        VALUES (#{alarmId}, #{eventType}, #{actorAccountId}, COALESCE(#{eventAt}, NOW(3)), #{content})
+    </insert>
+
+    <select id="findByAlarmId" resultType="com.evcharging.monitoring.entity.AlarmEvent">
+        SELECT * FROM alarm_event WHERE alarm_id = #{alarmId} ORDER BY event_at, id
+    </select>
+
+    <select id="findPage" resultType="com.evcharging.monitoring.entity.AlarmEvent">
+        SELECT * FROM alarm_event
+         WHERE alarm_id = #{alarmId}
+         ORDER BY event_at, id
+         LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="countByAlarmId" resultType="long">
+        SELECT COUNT(*) FROM alarm_event WHERE alarm_id = #{alarmId}
+    </select>
+</mapper>
