@@ -100,15 +100,26 @@ class AssetCatalogMysqlTest {
         var pile = catalog.create("PILE", pileBody(stationId), admin());
         long pileId = ((Number) pile.get("id")).longValue();
         assertEquals("OFFLINE", pile.get("status"));
+        assertEquals(1, repository.count("SELECT COUNT(*) FROM pile_status_history "
+                + "WHERE pile_id=? AND old_status IS NULL AND new_status='OFFLINE' AND source_module='ASSETS'", pileId));
         Map<String, Object> body = new LinkedHashMap<>(Map.of(
                 "gunCode", "TEST-GUN-1", "pileId", Long.toString(pileId), "gunNo", 1,
                 "gunType", "DC_FAST", "interfaceStandard", "GB/T", "maxPowerKw", "60.00"));
         var gun = catalog.create("GUN", body, admin());
         assertEquals("OFFLINE", gun.get("status"));
         assertEquals(false, gun.get("available"));
+        assertEquals(1, repository.count("SELECT COUNT(*) FROM gun_status_history "
+                + "WHERE gun_id=? AND old_status IS NULL AND new_status='OFFLINE' AND source_module='ASSETS'", gun.get("id")));
+        body.put("gunCode", "TEST-DUPLICATE-SLOT");
+        assertThrows(AssetException.class, () -> catalog.create("GUN", body, admin()));
         body.put("gunNo", 2);
         body.put("gunCode", "TEST-GUN-2");
-        body.put("maxPowerKw", "60.01");
+        body.put("maxPowerKw", "120.01");
+        assertThrows(AssetException.class, () -> catalog.create("GUN", body, admin()));
+        body.put("maxPowerKw", "120.00");
+        assertDoesNotThrow(() -> catalog.create("GUN", body, admin()));
+        body.put("gunNo", 3);
+        body.put("gunCode", "TEST-GUN-3");
         assertThrows(AssetException.class, () -> catalog.create("GUN", body, admin()));
     }
 
@@ -142,7 +153,7 @@ class AssetCatalogMysqlTest {
 
 
     @Test
-    void retiredGunDoesNotConsumeConfigurationCapacity() {
+    void retiredGunKeepsItsOriginalSlotWithinConfigurationCapacity() {
         long stationId = ((Number) catalog.create("STATION", stationBody("TEST-ST-REPLACE"), admin()).get("id")).longValue();
         long pileId = ((Number) catalog.create("PILE", pileBody(stationId), admin()).get("id")).longValue();
         var body = new LinkedHashMap<String, Object>(Map.of(
@@ -151,7 +162,10 @@ class AssetCatalogMysqlTest {
         long retiredId = ((Number) catalog.create("GUN", body, admin()).get("id")).longValue();
         repository.update("charging_gun", retiredId, Map.of("retired_at", java.time.LocalDateTime.now()));
         body.put("gunCode", "TEST-REPLACEMENT-1");
+        assertThrows(AssetException.class, () -> catalog.create("GUN", body, admin()));
         body.put("gunNo", 3);
+        assertThrows(AssetException.class, () -> catalog.create("GUN", body, admin()));
+        body.put("gunNo", 2);
         assertDoesNotThrow(() -> catalog.create("GUN", body, admin()));
     }
 

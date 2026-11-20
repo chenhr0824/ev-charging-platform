@@ -123,6 +123,7 @@ class StationIntegrationTest {
     @Test void catalogDetailsSummaryAndHistory() throws Exception {
         var session=admin(41);
         call(get("/api/operators").param("enabled","true"),session,200);
+        call(get("/api/operators/1"),session,200);
         call(get("/api/stations/1"),session,200);
         call(get("/api/piles/1"),session,200);
         var gun=call(get("/api/guns/1"),session,200);
@@ -141,17 +142,26 @@ class StationIntegrationTest {
     @Test void createAssetsAndProtectPhone() throws Exception {
         var session=admin(41);
         String suffix=UUID.randomUUID().toString().substring(0,8);
-        var operator=call(body(post("/api/operators"),Map.of("operatorCode","OP"+suffix,
-                "operatorName","Test operator","contactPhone","13812345678")),session,201);
+        var operatorBody=Map.<String,Object>of("operatorCode","OP"+suffix,
+                "operatorName","Test operator","contactPhone","13812345678");
+        var operator=call(body(post("/api/operators"),operatorBody),session,201);
+        call(body(post("/api/operators"),operatorBody),session,409);
         assertFalse(operator.get("enabled").asBoolean());
         assertNotEquals("13812345678",operator.get("contactPhoneMask").asText());
         long operatorId=operator.get("id").asLong();
         assertNotNull(jdbc.queryForObject("SELECT contact_phone_cipher FROM operator WHERE id=?",byte[].class,operatorId));
+        var operatorDetail=call(get("/api/operators/"+operatorId),session,200);
+        assertEquals(operator.get("contactPhoneMask"),operatorDetail.get("contactPhoneMask"));
+        assertFalse(operatorDetail.has("contactPhoneCipher"));
         call(body(patch("/api/operators/"+operatorId),Map.of("enabled",true)),session,200);
         var station=call(body(post("/api/stations"),Map.of("stationCode","ST"+suffix,"operatorId",""+operatorId,
                 "stationName","Test station","address","Test address","longitude","116.1234567",
                 "latitude","39.1234567","parkingSpaces",2,"businessHours","24h","parkingFeeStandard","Free")),session,201);
         assertEquals("PREPARING",station.get("status").asText());
+        var invalidParent=Map.<String,Object>of("pileCode","INVALID"+suffix,"stationId","9223372036854775807",
+                "model","TEST","ratedPowerKw","60.00","gunCapacity",2,"communicationProtocol","OCPP",
+                "warrantyExpiresOn","2030-01-01");
+        call(body(post("/api/piles"),invalidParent),session,404);
         var pile=call(body(post("/api/piles"),Map.of("pileCode","P"+suffix,"stationId",station.get("id").asText(),
                 "model","TEST","ratedPowerKw","60.00","gunCapacity",2,"communicationProtocol","OCPP",
                 "warrantyExpiresOn","2030-01-01")),session,201);
@@ -160,6 +170,7 @@ class StationIntegrationTest {
         var gun=call(body(post("/api/guns"),payload),session,201);
         assertEquals("OFFLINE",gun.get("status").asText());
         var excess=new HashMap<>(payload);excess.put("gunCode","G2"+suffix);excess.put("gunNo",2);
+        excess.put("maxPowerKw","60.01");
         call(body(post("/api/guns"),excess),session,409);
         var invalid=new HashMap<>(payload);invalid.put("actorAccountId","42");
         call(body(post("/api/guns"),invalid),session,400);
@@ -171,7 +182,10 @@ class StationIntegrationTest {
                 "changeType","MODIFY","requestedData",Map.of("stationName","Reviewed station"),"reason","Test change")),author,201);
         String id=request.get("id").asText();
         call(body(post("/api/asset-change-requests/"+id+"/review"),Map.of("decision","APPROVE")),author,403);
-        call(body(post("/api/asset-change-requests/"+id+"/review"),Map.of("decision","APPROVE")),admin(42),200);
+        var applied=call(body(post("/api/asset-change-requests/"+id+"/review"),Map.of("decision","APPROVE")),admin(42),200);
+        var detail=call(get("/api/asset-change-requests/"+id),author,200);
+        assertEquals("Reviewed station",detail.at("/afterData/station_name").asText());
+        assertEquals(applied.get("afterData"),detail.get("afterData"));
         assertEquals("Reviewed station",jdbc.queryForObject("SELECT station_name FROM station WHERE id=1",String.class));
         var stale=call(body(post("/api/asset-change-requests"),Map.of("targetType","STATION","targetId","1",
                 "changeType","MODIFY","requestedData",Map.of("stationName","Stale"),"reason","Test stale")),author,201);
@@ -189,9 +203,12 @@ class StationIntegrationTest {
         var session=admin(41);
         String at=java.time.Instant.now().minusMillis(5).toString();
         var request=Map.<String,Object>of("protocolTestResult","PASS","protocolTestedAt",at,
-                "acceptanceResult","PASS","configSnapshot",Map.of("test",true),"acceptedAt",at);
+                "acceptanceResult","PASS","configSnapshot",Map.of("test",true),"acceptedAt",at,
+                "nameplateCheckResult","PASS","interfaceCheckResult","PASS");
         var acceptance=call(body(post("/api/piles/1/acceptances"),request),session,201);
         assertEquals("41",acceptance.get("inspectorAccountId").asText());
+        assertEquals("PASS",acceptance.at("/configSnapshot/interfaceCheckResult").asText());
+        assertEquals("1",acceptance.at("/configSnapshot/guns/0/id").asText());
         var invalid=new HashMap<>(request);invalid.put("protocolTestResult","FAIL");
         call(body(post("/api/piles/1/acceptances"),invalid),session,400);
         call(get("/api/guns/1/status-history").param("from","bad"),session,400);

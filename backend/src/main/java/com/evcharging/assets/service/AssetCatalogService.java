@@ -143,8 +143,11 @@ public class AssetCatalogService {
                 only(body, Set.of("pileCode", "stationId", "model", "ratedPowerKw", "gunCapacity", "communicationProtocol",
                         "warrantyExpiresOn", "commissionedOn", "remark"));
                 long stationId = id(body.get("stationId"), "stationId");
-                Map<String, Object> station = repository.get("station", stationId, true);
+                Map<String, Object> station = lockStation(stationId);
                 actor.requireOperator(number(station, "operator_id"));
+                if ("RETIRED".equals(station.get("status"))) {
+                    throw new AssetException(409, "INVALID_STATE", "退役场站不能新增充电桩");
+                }
                 values.put("station_id", stationId);
                 values.put("pile_code", text(body.get("pileCode"), 64, "pileCode", false).trim().toUpperCase(Locale.ROOT));
                 values.put("model", text(body.get("model"), 100, "model", false));
@@ -153,7 +156,10 @@ public class AssetCatalogService {
                 values.put("communication_protocol", text(body.get("communicationProtocol"), 64, "communicationProtocol", false));
                 LocalDate warranty = date(body.get("warrantyExpiresOn"), "warrantyExpiresOn", false);
                 LocalDate commissioned = date(body.get("commissionedOn"), "commissionedOn", true);
-                if (commissioned != null && warranty.isBefore(commissioned)) throw invalid("质保截止日期不得早于投运日期");
+                if (commissioned != null && (commissioned.isAfter(LocalDate.now(ZoneOffset.UTC))
+                        || warranty.isBefore(commissioned))) {
+                    throw invalid("投运日期不得晚于今天或质保截止日期");
+                }
                 values.put("warranty_expires_on", warranty);
                 values.put("commissioned_on", commissioned);
                 copyText(body, values, "remark", "remark", 500);
@@ -164,20 +170,28 @@ public class AssetCatalogService {
             case "GUN" -> {
                 only(body, Set.of("gunCode", "pileId", "gunNo", "gunType", "interfaceStandard", "maxPowerKw", "remark"));
                 long pileId = id(body.get("pileId"), "pileId");
+                Map<String, Object> initialPile = repository.get("charging_pile", pileId, false);
+                long stationId = number(initialPile, "station_id");
+                Map<String, Object> station = lockStation(stationId);
                 Map<String, Object> pile = repository.get("charging_pile", pileId, true);
-                Map<String, Object> station = repository.get("station", number(pile, "station_id"), false);
+                if (number(pile, "station_id") != stationId) {
+                    throw new AssetException(409, "VERSION_CONFLICT", "充电桩归属已变化，请重试");
+                }
                 actor.requireOperator(number(station, "operator_id"));
-                if (pile.get("retired_at") != null) throw new AssetException(409, "INVALID_STATE", "退役充电桩不能新增枪");
+                if (pile.get("retired_at") != null || "RETIRED".equals(station.get("status"))) {
+                    throw new AssetException(409, "INVALID_STATE", "退役设施不能新增充电枪");
+                }
                 List<Map<String, Object>> guns = repository.query(
-                        "SELECT id,gun_no,max_power_kw,retired_at FROM charging_gun WHERE pile_id=? ORDER BY id FOR UPDATE", pileId);
-                List<Map<String, Object>> activeGuns = guns.stream().filter(g -> g.get("retired_at") == null).toList();
+                        "SELECT gun_no FROM charging_gun WHERE pile_id=? ORDER BY id FOR UPDATE", pileId);
                 int gunNo = integer(body.get("gunNo"), 1, 32767, "gunNo");
                 BigDecimal power = positivePower(body.get("maxPowerKw"), "maxPowerKw");
-                BigDecimal total = activeGuns.stream().map(g -> new BigDecimal(g.get("max_power_kw").toString()))
-                        .reduce(power, BigDecimal::add);
-                if (activeGuns.size() >= number(pile, "gun_capacity")
-                        || total.compareTo(new BigDecimal(pile.get("rated_power_kw").toString())) > 0) {
+                long capacity = number(pile, "gun_capacity");
+                if (guns.size() >= capacity || gunNo > capacity
+                        || power.compareTo(new BigDecimal(pile.get("rated_power_kw").toString())) > 0) {
                     throw new AssetException(409, "INVALID_STATE", "充电枪数量、序号或功率超过桩配置");
+                }
+                if (guns.stream().anyMatch(gun -> number(gun, "gun_no") == gunNo)) {
+                    throw new AssetException(409, "STATE_CONFLICT", "充电枪序号已存在");
                 }
                 values.put("pile_id", pileId);
                 values.put("gun_code", text(body.get("gunCode"), 64, "gunCode", false).trim().toUpperCase(Locale.ROOT));
@@ -196,12 +210,29 @@ public class AssetCatalogService {
         }
         long id = repository.insert(table(type), values);
         Map<String, Object> row = repository.get(table(type), id, false);
+        if (type.equals("PILE") || type.equals("GUN")) {
+            String asset = type.toLowerCase(Locale.ROOT);
+            repository.insert(asset + "_status_history", Map.of(
+                    asset + "_id", id, "new_status", "OFFLINE", "occurred_at", row.get("created_at"),
+                    "source_module", "ASSETS", "source_event_id", "CATALOG-" + type + "-" + id,
+                    "reason", "设备建档", "actor_account_id", actor.accountId()));
+        }
         if (type.equals("GUN")) {
             Map<String, Object> pile = repository.get("charging_pile", number(row, "pile_id"), false);
             row.put("station_id", pile.get("station_id"));
             row.put("operator_id", repository.get("station", number(pile, "station_id"), false).get("operator_id"));
         }
         return decorate(type, row);
+    }
+
+    private Map<String, Object> lockStation(long stationId) {
+        long operatorId = number(repository.get("station", stationId, false), "operator_id");
+        repository.get("operator", operatorId, true);
+        Map<String, Object> station = repository.get("station", stationId, true);
+        if (number(station, "operator_id") != operatorId) {
+            throw new AssetException(409, "VERSION_CONFLICT", "场站归属已变化，请重试");
+        }
+        return station;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)

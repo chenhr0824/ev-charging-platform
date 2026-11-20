@@ -18,9 +18,9 @@ public class AssetDtoMapper {
         "GUN", "id gun_code pile_id station_id operator_id gun_no gun_type interface_standard max_power_kw status enabled retired_at version available unavailable_reason remark created_at updated_at",
         "HISTORY", "id old_status new_status occurred_at recorded_at source_module source_event_id reason actor_account_id",
         "ACCEPTANCE", "id pile_id protocol_test_result protocol_tested_at acceptance_result config_snapshot inspector_account_id accepted_at notes",
-        "CHANGE", "id target_type target_id change_type before_data requested_data reason applicant_account_id submitted_at status reviewer_account_id reviewed_at review_comment applied_at"
+        "CHANGE", "id target_type target_id change_type before_data requested_data after_data reason applicant_account_id submitted_at status reviewer_account_id reviewed_at review_comment applied_at"
     );
-    private static final Set<String> JSON_FIELDS = Set.of("config_snapshot", "before_data", "requested_data");
+    private static final Set<String> JSON_FIELDS = Set.of("config_snapshot", "before_data", "requested_data", "after_data");
     private final ObjectMapper json;
     public AssetDtoMapper(ObjectMapper json) { this.json = json; }
 
