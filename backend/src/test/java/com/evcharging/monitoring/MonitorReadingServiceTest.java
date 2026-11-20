@@ -16,6 +16,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -25,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** 采集写入：校验、幂等、按 faultCode 生成告警、重复异常不重复建单。 */
 @SpringBootTest
+@EnabledIfSystemProperty(named = "monitoring.mysql.tests", matches = "true")
 @Transactional
 class MonitorReadingServiceTest {
 
@@ -39,7 +41,8 @@ class MonitorReadingServiceTest {
 
     private static String env(String key, String fallback) {
         String value = System.getenv(key);
-        return value == null || value.isBlank() ? fallback : value;
+        // 只有"未设置"才回落默认值；显式置空（如 root 无密码）保持原样
+        return value == null ? fallback : value;
     }
 
     /** 上报采集的登录账号，持有 monitoring:manage。 */
@@ -77,7 +80,7 @@ class MonitorReadingServiceTest {
         assertThat(saved.getPileId()).isEqualTo(1L);
 
         PageResult<MonitorReading> page = readingService.page(1L, null,
-                at.minusMinutes(1), at.plusMinutes(1), 1, 10);
+                at.minusMinutes(1), at.plusMinutes(1), null, 1, 10);
         assertThat(page.total()).isGreaterThanOrEqualTo(1);
     }
 
@@ -125,7 +128,7 @@ class MonitorReadingServiceTest {
         readingService.ingest(reading(3L, LocalDateTime.of(2027, 2, 4, 1, 0, 0), code), ACTOR);
         readingService.ingest(reading(3L, LocalDateTime.of(2027, 2, 4, 1, 10, 0), code), ACTOR);
 
-        long count = alarmMapper.findActiveList().stream()
+        long count = alarmMapper.findActiveList(null).stream()
                 .filter(a -> a.getPileId() == 3L && code.equals(a.getAlarmCode()))
                 .count();
         assertThat(count).isEqualTo(1);
@@ -187,7 +190,7 @@ class MonitorReadingServiceTest {
     @Test
     void pageRejectsInvertedTimeRange() {
         assertThatThrownBy(() -> readingService.page(null, null,
-                LocalDateTime.of(2027, 1, 2, 0, 0), LocalDateTime.of(2027, 1, 1, 0, 0), 1, 10))
+                LocalDateTime.of(2027, 1, 2, 0, 0), LocalDateTime.of(2027, 1, 1, 0, 0), null, 1, 10))
                 .isInstanceOf(MonitoringException.class)
                 .hasMessageContaining("from");
     }

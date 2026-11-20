@@ -34,6 +34,19 @@
             ON m.pile_id = r.pile_id
            AND m.gun_key = r.gun_key
            AND m.latest_at = r.collected_at
+           <if test="operatorIds != null">
+               <choose>
+                   <when test="operatorIds.size() > 0">
+                       AND r.pile_id IN (
+                           SELECT p.id FROM charging_pile p
+                           JOIN station s ON s.id = p.station_id
+                           WHERE s.operator_id IN
+                           <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                       )
+                   </when>
+                   <otherwise>AND 1 = 0</otherwise>
+               </choose>
+           </if>
          ORDER BY r.pile_id, r.gun_key
     </select>
 
@@ -43,6 +56,19 @@
             <if test="gunId != null">AND gun_id = #{gunId}</if>
             <if test="from != null">AND collected_at &gt;= #{from}</if>
             <if test="to != null">AND collected_at &lt; #{to}</if>
+            <if test="operatorIds != null">
+                <choose>
+                    <when test="operatorIds.size() > 0">
+                        AND pile_id IN (
+                            SELECT p.id FROM charging_pile p
+                            JOIN station s ON s.id = p.station_id
+                            WHERE s.operator_id IN
+                            <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                        )
+                    </when>
+                    <otherwise>AND 1 = 0</otherwise>
+                </choose>
+            </if>
         </where>
     </sql>
 

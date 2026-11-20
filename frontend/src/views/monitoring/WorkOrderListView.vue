@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElInput, ElOption, ElPagination, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/es/components/button/style/css'
 import 'element-plus/es/components/input/style/css'
@@ -12,6 +12,7 @@ import {
   acceptWorkOrder, arriveWorkOrder, cancelWorkOrder, closeWorkOrder,
   createWorkOrder, fetchWorkOrders, repairWorkOrder, verifyWorkOrder
 } from '../../api/monitoring.js'
+import { actor } from '../../session.js'
 
 const loading = ref(false)
 const rows = ref([])
@@ -22,12 +23,18 @@ const filters = ref({ alarmId: '', status: '' })
 const message = ref('')
 const messageType = ref('info')
 
-const assignForm = ref({ alarmId: '', assigneeAccountId: '41' })
-const repairResult = ref('已更换故障模块并复位')
+const assignForm = ref({ alarmId: '', assigneeAccountId: '' })
+// 修复结果与更换部件由维修人员现场填写，不预填任何结论性内容
+const repairForm = ref({ result: '', parts: '' })
 
 const STATUS_TAG = {
   ASSIGNED: 'warning', ACCEPTED: 'primary', ARRIVED: 'primary',
   REPAIRED: 'info', VERIFIED: 'info', CLOSED: 'success', CANCELLED: 'danger'
+}
+// 与共享字典一致：筛选项与表格使用同一套中文名称
+const STATUS_LABEL = {
+  ASSIGNED: '待接单', ACCEPTED: '已接单', ARRIVED: '已到场',
+  REPAIRED: '已修复', VERIFIED: '已复核', CLOSED: '已关闭', CANCELLED: '已取消'
 }
 // 当前状态 → 可执行的维修动作
 const NEXT = {
@@ -38,6 +45,17 @@ const NEXT = {
   VERIFIED: ['close']
 }
 const ACTION_LABEL = { accept: '接单', arrive: '到场', repair: '修复完成', verify: '复核通过', close: '关闭', cancel: '取消' }
+
+const permissions = computed(() => actor.value?.permissions ?? [])
+const canManage = computed(() => permissions.value.includes('monitoring:manage'))
+const isAdmin = computed(() => (actor.value?.roles ?? []).some((r) => r === 'ADMIN' || r === 'PLATFORM_ADMIN'))
+const myAccountId = computed(() => Number(actor.value?.accountId ?? 0))
+
+/** 写操作按权限与受派人控制显示；只读账号仍可查看列表。 */
+function canAct(row) {
+  if (!canManage.value) return false
+  return isAdmin.value || Number(row.assigneeAccountId) === myAccountId.value
+}
 
 function fmtTime(value) {
   if (!value) return '—'
@@ -74,6 +92,10 @@ async function doAssign() {
     tip('请填写告警 ID', 'warning')
     return
   }
+  if (!assignForm.value.assigneeAccountId) {
+    tip('请填写受派人账号', 'warning')
+    return
+  }
   try {
     await createWorkOrder(Number(assignForm.value.alarmId), Number(assignForm.value.assigneeAccountId))
     tip('派单成功')
@@ -85,11 +107,21 @@ async function doAssign() {
 }
 
 async function act(row, action) {
+  if (action === 'repair' && !repairForm.value.result.trim()) {
+    tip('请填写修复结果后再提交', 'warning')
+    return
+  }
   try {
     if (action === 'accept') await acceptWorkOrder(row.id, '已接单')
     else if (action === 'arrive') await arriveWorkOrder(row.id, '已到达现场')
-    else if (action === 'repair') await repairWorkOrder(row.id, repairResult.value, null)
-    else if (action === 'verify') await verifyWorkOrder(row.id, '复核通过')
+    else if (action === 'repair') {
+      await repairWorkOrder(
+        row.id,
+        repairForm.value.result.trim(),
+        repairForm.value.parts.trim() || null
+      )
+      repairForm.value = { result: '', parts: '' }
+    } else if (action === 'verify') await verifyWorkOrder(row.id, '复核通过')
     else if (action === 'close') await closeWorkOrder(row.id, '观察合格，关闭')
     else if (action === 'cancel') await cancelWorkOrder(row.id, '运维调整，取消工单')
     tip(ACTION_LABEL[action] + '成功')
@@ -108,25 +140,26 @@ onMounted(load)
   <section class="toolbar">
     <ElInput v-model="filters.alarmId" placeholder="告警 ID" style="width: 120px" />
     <ElSelect v-model="filters.status" placeholder="状态" clearable style="width: 140px">
-      <ElOption label="ASSIGNED 待接单" value="ASSIGNED" />
-      <ElOption label="ACCEPTED 已接单" value="ACCEPTED" />
-      <ElOption label="ARRIVED 已到场" value="ARRIVED" />
-      <ElOption label="REPAIRED 已修复" value="REPAIRED" />
-      <ElOption label="VERIFIED 已复核" value="VERIFIED" />
-      <ElOption label="CLOSED 已关闭" value="CLOSED" />
-      <ElOption label="CANCELLED 已取消" value="CANCELLED" />
+      <ElOption v-for="(label, value) in STATUS_LABEL" :key="value" :label="label" :value="value" />
     </ElSelect>
     <ElButton type="primary" :loading="loading" @click="page = 1; load()">查询</ElButton>
   </section>
 
-  <section class="toolbar">
-    <span class="label">派单：</span>
-    <ElInput v-model="assignForm.alarmId" placeholder="告警 ID" style="width: 110px" />
-    <ElInput v-model="assignForm.assigneeAccountId" placeholder="受派人账号" style="width: 130px" />
-    <ElButton type="primary" @click="doAssign">派单</ElButton>
-    <span class="label">修复结果：</span>
-    <ElInput v-model="repairResult" placeholder="修复结果" style="width: 240px" />
-  </section>
+  <template v-if="canManage">
+    <section class="toolbar">
+      <span class="label">派单：</span>
+      <ElInput v-model="assignForm.alarmId" placeholder="告警 ID" style="width: 110px" />
+      <ElInput v-model="assignForm.assigneeAccountId" placeholder="受派人账号" style="width: 130px" />
+      <ElButton type="primary" @click="doAssign">派单</ElButton>
+    </section>
+
+    <section class="toolbar">
+      <span class="label">修复填报：</span>
+      <ElInput v-model="repairForm.result" placeholder="修复结果（必填）" style="width: 240px" />
+      <ElInput v-model="repairForm.parts" placeholder="更换部件（选填）" style="width: 200px" />
+      <span class="hint">在「已到场」的工单上点「修复完成」时提交</span>
+    </section>
+  </template>
 
   <p v-if="loading" class="loading-tip" role="status">查询中…</p>
   <p v-if="message" :class="['tip', messageType]" role="status">{{ message }}</p>
@@ -138,7 +171,9 @@ onMounted(load)
     <ElTableColumn prop="assigneeAccountId" label="受派人" width="80" />
     <ElTableColumn label="状态" width="105">
       <template #default="{ row }">
-        <ElTag :type="STATUS_TAG[row.status] || 'info'" size="small">{{ row.status }}</ElTag>
+        <ElTag :type="STATUS_TAG[row.status] || 'info'" size="small">
+          {{ STATUS_LABEL[row.status] || row.status }}
+        </ElTag>
       </template>
     </ElTableColumn>
     <ElTableColumn label="派单时间" width="105">
@@ -146,9 +181,12 @@ onMounted(load)
     </ElTableColumn>
     <ElTableColumn label="操作" min-width="200">
       <template #default="{ row }">
-        <ElButton v-for="a in (NEXT[row.status] || [])" :key="a" size="small"
-                  :type="a === 'cancel' ? 'danger' : 'primary'"
-                  @click="act(row, a)">{{ ACTION_LABEL[a] }}</ElButton>
+        <template v-if="canAct(row)">
+          <ElButton v-for="a in (NEXT[row.status] || [])" :key="a" size="small"
+                    :type="a === 'cancel' ? 'danger' : 'primary'"
+                    @click="act(row, a)">{{ ACTION_LABEL[a] }}</ElButton>
+        </template>
+        <span v-else class="readonly">—</span>
       </template>
     </ElTableColumn>
   </ElTable>
@@ -162,6 +200,8 @@ onMounted(load)
 <style scoped>
 .toolbar { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
 .label { color: #5a7a75; font-size: .9rem; }
+.hint { color: #8aa39e; font-size: .82rem; }
+.readonly { color: #b0c0bc; }
 .tip { }
 .tip.error { color: #b4543a; }
 .tip.warning { color: #b8860b; }

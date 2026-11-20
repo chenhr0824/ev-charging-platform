@@ -1,6 +1,7 @@
 package com.evcharging.monitoring.mapper;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -9,10 +10,12 @@ import org.apache.ibatis.annotations.Param;
 public interface MonitoringSummaryMapper {
     long countReadings(@Param("stationId") Long stationId,
                        @Param("from") LocalDateTime from,
-                       @Param("to") LocalDateTime to);
+                         @Param("to") LocalDateTime to,
+                         @Param("operatorIds") List<Long> operatorIds);
 
     long countWorkOrders(@Param("stationId") Long stationId,
                          @Param("from") LocalDateTime from,
                          @Param("to") LocalDateTime to,
-                         @Param("status") String status);
+                           @Param("status") String status,
+                           @Param("operatorIds") List<Long> operatorIds);
 }

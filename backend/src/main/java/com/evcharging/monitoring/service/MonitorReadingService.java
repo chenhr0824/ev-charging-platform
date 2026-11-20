@@ -2,28 +2,20 @@ package com.evcharging.monitoring.service;
 
 import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PileHeartbeat;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.ReadingIngestRequest;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.AlarmRule;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.MonitorReading;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.AlarmRuleMapper;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.MonitorReadingMapper;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.PileHeartbeatMapper;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -53,7 +45,7 @@ public class MonitorReadingService {
         this.assetFacade = assetFacade;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MonitorReading ingest(ReadingIngestRequest request, com.evcharging.membership.dto.CurrentActor actor) {
         if (request.outputVoltageV() == null && request.outputCurrentA() == null
                 && request.powerKw() == null && request.moduleTempC() == null
@@ -225,19 +217,19 @@ public class MonitorReadingService {
     }
 
     public PageResult<MonitorReading> page(Long pileId, Long gunId, LocalDateTime from, LocalDateTime to,
-                                           int page, int pageSize) {
+                                           List<Long> operatorIds, int page, int pageSize) {
         if (from != null && to != null && !from.isBefore(to)) {
             throw MonitoringException.invalidTimeRange("from 必须早于 to");
         }
         int p = PageResult.normalizePage(page);
         int size = PageResult.normalizePageSize(pageSize);
-        long total = readingMapper.count(pileId, gunId, from, to);
-        return PageResult.of(readingMapper.findPage(pileId, gunId, from, to,
+        long total = readingMapper.count(pileId, gunId, from, to, operatorIds);
+        return PageResult.of(readingMapper.findPage(pileId, gunId, from, to, operatorIds,
                 PageResult.offset(p, size), size), total, p, size);
     }
 
-    public List<MonitorReading> latestAll() {
-        return readingMapper.findPileLatestAll();
+    public List<MonitorReading> latestAll(List<Long> operatorIds) {
+        return readingMapper.findPileLatestAll(operatorIds);
     }
 
     public LocalDateTime lastCollectedAt(Long pileId) {

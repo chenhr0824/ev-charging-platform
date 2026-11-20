@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.monitoring.mapper.MonitoringScopeMapper">
+    <select id="findStationOperator" resultType="java.lang.Long">
+        SELECT operator_id FROM station WHERE id = #{stationId}
+    </select>
+
+    <select id="findWorkOrderStation" resultType="java.lang.Long">
+        SELECT a.station_id_snapshot
+          FROM maintenance_work_order w
+          JOIN device_alarm a ON a.id = w.alarm_id
+         WHERE w.id = #{workOrderId}
+    </select>
+</mapper>

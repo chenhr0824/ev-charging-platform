@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 都会比库里的 NOW(3) 大 8 小时（JVM 是 Asia/Shanghai）。
  */
 @SpringBootTest
+@EnabledIfSystemProperty(named = "monitoring.mysql.tests", matches = "true")
 @Transactional
 class MonitoringTimeZoneTest {
 
@@ -48,7 +50,8 @@ class MonitoringTimeZoneTest {
 
     private static String env(String key, String fallback) {
         String value = System.getenv(key);
-        return value == null || value.isBlank() ? fallback : value;
+        // 只有"未设置"才回落默认值；显式置空（如 root 无密码）保持原样
+        return value == null ? fallback : value;
     }
 
     private static final CurrentActor ACTOR = new CurrentActor(

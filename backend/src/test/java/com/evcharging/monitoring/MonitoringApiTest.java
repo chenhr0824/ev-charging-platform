@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  * addFilters=false 关闭 Security，登录与 RBAC 由 D 提供。
  */
 @SpringBootTest
+@EnabledIfSystemProperty(named = "monitoring.mysql.tests", matches = "true")
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 class MonitoringApiTest {
@@ -34,7 +36,8 @@ class MonitoringApiTest {
 
     private static String env(String key, String fallback) {
         String value = System.getenv(key);
-        return value == null || value.isBlank() ? fallback : value;
+        // 只有"未设置"才回落默认值；显式置空（如 root 无密码）保持原样
+        return value == null ? fallback : value;
     }
 
     private static final long ACCOUNT_ID = 41L;

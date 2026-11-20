@@ -10,6 +10,7 @@ import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.AlarmScanScheduler;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 因此每个用例先用 JdbcTemplate 把基准改到过去，再触发扫描。
  */
 @SpringBootTest
+@EnabledIfSystemProperty(named = "monitoring.mysql.tests", matches = "true")
 @Transactional
 class AlarmScanSchedulerTest {
     @DynamicPropertySource
@@ -36,7 +38,8 @@ class AlarmScanSchedulerTest {
 
     private static String env(String key, String fallback) {
         String value = System.getenv(key);
-        return value == null || value.isBlank() ? fallback : value;
+        // 只有"未设置"才回落默认值；显式置空（如 root 无密码）保持原样
+        return value == null ? fallback : value;
     }
 
     @Autowired
