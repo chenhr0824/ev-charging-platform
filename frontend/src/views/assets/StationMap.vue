@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { actor } from '../../session'
 import http from '../../api/http'
+import { osmEmbed } from '../../api/osm'
 import { loadAmap } from '../../api/amap'
 
 const stations = ref([])
@@ -10,6 +11,7 @@ const container = ref(null)
 const loading = ref(true)
 const message = ref('')
 const online = ref(false)
+const street = ref(false)
 let map
 let disposed = false
 
@@ -47,7 +49,7 @@ onMounted(async () => {
     }
     selected.value = points.value[0] ?? stations.value[0]
     loading.value = false
-    if (!points.value.length) return
+    if (!points.value.length || !import.meta.env.VITE_AMAP_KEY) return
     const AMap = await loadAmap()
     if (disposed) return
     map = new AMap.Map(container.value, { zoom: 12 })
@@ -82,6 +84,7 @@ onBeforeUnmount(() => { disposed = true; map?.destroy() })
       </div>
     </div>
     <aside>
+      <button v-if="externalUrl" type="button" @click="street=!street">{{street?'关闭街道地图':'查看本站街道地图（OpenStreetMap）'}}</button>
       <label>选择场站
         <select :value="selected?.id" @change="select(stations.find(s => String(s.id) === $event.target.value))">
           <option v-for="s in stations" :key="s.id" :value="s.id">{{ s.stationName }}</option>
@@ -95,6 +98,11 @@ onBeforeUnmount(() => { disposed = true; map?.destroy() })
         <a v-if="externalUrl" :href="externalUrl" target="_blank" rel="noopener noreferrer">在高德地图查看此站 ↗</a>
       </template>
     </aside>
+  </section>
+  <section v-if="street && externalUrl">
+    <h2>{{selected.stationName}} · 街道地图</h2>
+    <iframe title="本站 OpenStreetMap 街道地图" :src="osmEmbed(selected)" style="width:100%;height:420px;border:0"></iframe>
+    <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
   </section>
 </template>
 <style scoped>

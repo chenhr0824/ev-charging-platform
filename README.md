@@ -96,6 +96,7 @@ start-local.cmd
 python scripts/test_local_database.py
 python scripts/test_local_chain.py
 python scripts/test_local_membership.py
+python scripts/test_local_requests.py
 python scripts/test_local_monitoring.py
 python scripts/test_local_settlement.py
 ```
@@ -110,7 +111,7 @@ python scripts/test_local_settlement.py
 
 在仓库根目录打开两个终端。运行 `java -version`、`mvn -v`、`node -v`，确认 Maven 使用 JDK 17、Node 为 24。骨架固定 Spring Boot 3.5.16、MyBatis Starter 3.0.5；前端用 `package-lock.json` 锁定版本。
 
-1. **初始化本地数据库。** 启动本机 MySQL 8.0.44，用有建库权限的账号登录。在仓库根目录运行 `mysql -u root -p`，进入 MySQL 提示符后执行 `SOURCE database/init.sql`。脚本已整合 A–E 的 46 张基础表、跨模块外键和快照保护触发器，首次在空库执行，不是可反复运行的增量迁移脚本。随后按 [统一测试数据说明](docs/shared/统一测试数据说明.md) 导入 `database/seed/unified.sql` 并执行 `database/seed/verify_unified.sql`。为应用准备一个能访问该库的本地账号。
+1. **初始化本地数据库。** 启动本机 MySQL 8.0.44，用有建库权限的账号登录。在仓库根目录运行 `mysql -u root -p`，进入 MySQL 提示符后执行 `SOURCE database/init.sql`。脚本已整合 A–E 的 47 张基础表、跨模块外键和快照保护触发器，首次在空库执行，不是可反复运行的增量迁移脚本。随后按 [统一测试数据说明](docs/shared/统一测试数据说明.md) 导入 `database/seed/unified.sql` 并执行 `database/seed/verify_unified.sql`。为应用准备一个能访问该库的本地账号。
 2. **启动后端。** 在第一个 CMD 设置本机连接信息，替换示例中的用户名和密码后再执行。环境变量仅在当前窗口生效。
 
    ```cmd
@@ -271,3 +272,11 @@ Content-Type: application/json
 ## 本地 A＋D 联调版
 
 A后端已接入D真实身份服务，执行结果和启动步骤见 docs/assets/A-D联调结果.md。演示RBAC补齐ADMIN的assets:write权限，与统一接口规范保持一致。
+
+### 车主与企业服务
+
+登录后打开“报障、评价与企业申请”。车主选择本人订单报障，运维按运营商范围回复。已支付订单支持一次 1–5 星评价。企业可以申请对公结算或专属价格，平台管理员审批，企业可查看回复。企业协议的价格和结算周期由双方另行约定，审批本身不改变已有账单。
+
+地图页保留全部场站坐标。选中站点后点“查看本站街道地图（OpenStreetMap）”即可查看免 Key 的在线底图，需要网络。转换显示坐标时保留数据库原值。未启用在线地图时仍可选站开充。
+
+差异调账脚本在新演示库的十月账期核对 90 元基础应结、调减 2 元、双签后 88 元，并测试开票上限。已完成旧版十月账期的演示库可保留，使用新的空 EV_LOCAL_HOME 运行该场景。

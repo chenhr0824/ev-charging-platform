@@ -2,6 +2,8 @@
 USE ev_charging;
 SET SESSION time_zone = '+00:00';
 SELECT * FROM (
+SELECT 'service_request' AS table_name, COUNT(*) AS row_count, 20 AS minimum_rows FROM service_request
+UNION ALL
 SELECT 'sys_account' AS table_name, COUNT(*) AS row_count, 20 AS minimum_rows FROM `sys_account`
 UNION ALL
 SELECT 'sys_role' AS table_name, COUNT(*) AS row_count, 20 AS minimum_rows FROM `sys_role`

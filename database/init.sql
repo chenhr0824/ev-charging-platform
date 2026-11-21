@@ -17,6 +17,7 @@ SOURCE database/schema/membership.sql;
 SOURCE database/schema/billing.sql;
 SOURCE database/schema/monitoring.sql;
 SOURCE database/schema/settlement.sql;
+SOURCE database/migrations/20261121_service_request.sql;
 SOURCE database/schema/settlement_audit.sql;
 
 -- 所有表就绪后补齐跨模块外键。保留外键检查，验证引用类型和目标键。

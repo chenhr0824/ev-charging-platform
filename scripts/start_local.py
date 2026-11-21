@@ -174,6 +174,11 @@ def start():
         for script in ("database/migrations/20261121_monitor_partitions.sql", "database/seed/upgrade_demo.sql"):
             run(cli + ["ev_charging"], input=(ROOT / script).read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
         partition_marker.touch()
+    requests_marker = STATE / "service-requests.ready"
+    if not requests_marker.exists():
+        for script in ("database/migrations/20261121_service_request.sql", "database/seed/service_requests.sql"):
+            run(cli + ["ev_charging"], input=(ROOT / script).read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+        requests_marker.touch()
     app_secret = STATE / "app-password"
     if not app_secret.is_file():
         new_password = secrets.token_hex(32)

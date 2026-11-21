@@ -28,9 +28,9 @@ class Session:
         with self.client.open(BASE + path, timeout=15) as response:
             return json.load(response)["data"]
 
-    def post(self, path, body):
+    def post(self, path, body, method="POST"):
         token = self.get("/auth/csrf")
-        req = Request(BASE + path, json.dumps(body).encode(), method="POST",
+        req = Request(BASE + path, json.dumps(body).encode(), method=method,
                       headers={"Content-Type": "application/json", token["headerName"]: token["token"]})
         try:
             with self.client.open(req, timeout=20) as response:

@@ -1256,4 +1256,5 @@ SELECT id,JSON_OBJECT('orderId',order_id,'energyKwh',energy_kwh,'paidAmount',pai
 INSERT INTO settlement_action_log(resource_type,resource_id,action_type,reason,actor_account_id,created_at)
 SELECT 'SETTLEMENT',settlement_id,'CONFIRM',COALESCE(comment,'确认账期金额'),actor_account_id,decided_at
 FROM settlement_confirmation WHERE decision='APPROVE';
+SOURCE database/seed/service_requests.sql;
 COMMIT;
