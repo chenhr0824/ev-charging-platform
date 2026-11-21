@@ -83,6 +83,16 @@ def main():
     order = next(item for item in results if item)
     order_path = "/orders/" + str(order["id"])
     check(owner.get("/guns/" + gun["id"])["status"] == "OCCUPIED", "订单进行中，枪为占用")
+    second_owner = Session("demo_owner_02")
+    free_guns = second_owner.get("/stations/" + station["id"] + "/guns?available=true")["items"]
+    other_gun = next(g for g in free_guns if g["pileId"] == gun["pileId"] and g["id"] != gun["id"])
+    second_vehicle = second_owner.get("/me/vehicles")["items"][0]
+    parallel_order = second_owner.post("/orders", {"gunId": other_gun["id"], "vehicleId": second_vehicle["id"]})
+    check(parallel_order["id"] != order["id"] and owner.get(order_path)["status"] == "CHARGING"
+          and parallel_order["status"] == "CHARGING", "同一台桩的两把枪可同时为两辆车充电")
+    second_owner.post("/orders/" + parallel_order["id"] + "/cancel", {"reason": "双枪验收，无上报电量"})
+    check(owner.get("/guns/" + other_gun["id"])["available"] and owner.get(order_path)["status"] == "CHARGING",
+          "释放第二把枪，第一把枪继续充电")
     time.sleep(8)
     stopped = owner.post(order_path + "/stop", {"couponIssueId": issued["id"]})
     check(stopped["status"] == "PENDING_PAYMENT" and Decimal(stopped["discountAmount"]) == Decimal(".01"),
