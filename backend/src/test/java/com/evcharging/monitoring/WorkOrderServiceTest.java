@@ -26,7 +26,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 工单动作。统一数据：工单 11-20 为 ASSIGNED，受派人 41，对应告警 11-20 为 OPEN。
+ * 工单动作。统一数据：工单 11-20 为 ASSIGNED，受派人 44，对应告警 11-20 为 PROCESSING。
  * 所有动作只允许受派人（或已配置的 ADMIN）执行。
  */
 @SpringBootTest
@@ -48,7 +48,7 @@ class WorkOrderServiceTest {
         return value == null ? fallback : value;
     }
 
-    /** 受派人身份（工单 11-20 的 assignee 是 41）。 */
+    /** 受派人身份（工单 11-20 的 assignee 是 44）。 */
     private static final com.evcharging.membership.dto.CurrentActor ACTOR =
             new com.evcharging.membership.dto.CurrentActor(
                     44L, null, null,
@@ -183,11 +183,17 @@ class WorkOrderServiceTest {
 
     @Test
     void assignRequiresOpsOrAdminDispatcher() {
-        // 统一数据已换成 PLATFORM_N / MAINTENANCE_N 体系，OPS 与 ADMIN 角色不再配置，
-        // verifyDispatcher 按设计降级跳过角色校验；这里验证降级后的行为。
+        // assign(alarmId, assigneeAccountId, actorAccountId)
+        // 先取消现有工单，释放活动唯一键，让告警 19 可以再次派单
         workOrderService.cancel(19L, 44L, "释放用于派单测试");
 
-        MaintenanceWorkOrder created = workOrderService.assign(19L, 44L, 44L);
+        // 41 是 FINANCE_PLATFORM，没有 OPS/ADMIN，不能派单
+        assertThatThrownBy(() -> workOrderService.assign(19L, 44L, 41L))
+                .isInstanceOf(MonitoringException.class)
+                .extracting("code").isEqualTo("FORBIDDEN");
+
+        // 43 是 OPS，可以派单
+        MaintenanceWorkOrder created = workOrderService.assign(19L, 44L, 43L);
         assertThat(created.getStatus()).isEqualTo("ASSIGNED");
         assertThat(created.getAssigneeAccountId()).isEqualTo(44L);
     }

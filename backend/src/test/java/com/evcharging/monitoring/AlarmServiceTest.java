@@ -18,7 +18,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 告警查询与确认。统一数据中 11-20 为 OPEN，1-10 为 CLOSED。 */
+/** 告警查询与确认。统一数据中 11-20 为 PROCESSING，1-10 为 CLOSED。 */
 @SpringBootTest
 @EnabledIfSystemProperty(named = "monitoring.mysql.tests", matches = "true")
 @Transactional
