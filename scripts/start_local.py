@@ -192,6 +192,7 @@ def start():
                SPRING_DATASOURCE_URL=f"jdbc:mysql://127.0.0.1:{DB_PORT}/ev_charging?connectionTimeZone=UTC",
                SPRING_DATASOURCE_USERNAME="ev_app", SPRING_DATASOURCE_PASSWORD=app_password,
                EV_PII_ENCRYPTION_KEY=demo_key, EV_PII_HMAC_KEY=demo_key)
+    env["MONITORING_SCAN_ENABLED"] = "true"
     env["APP_DEMO_HEARTBEAT"] = "true"
     env["MONITORING_SCAN_OFFLINE_START_DELAY_MS"] = "30000"
     invoices = STATE / "invoices"

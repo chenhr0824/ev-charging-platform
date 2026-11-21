@@ -52,13 +52,11 @@ def main():
     owner = Session("demo_owner_01")
     other_session = Session("demo_owner_01")
     admin = Session("demo_staff_04")
-    ops = Session("demo_staff_03")
     finance = Session("demo_staff_01")
     uid = owner.get("/me")["memberUserId"]
     stations = owner.get("/stations?pageSize=100")["items"]
     check(len({(s["longitude"], s["latitude"]) for s in stations}) >= 20, "20 个独立站点坐标")
     station = next(s for s in stations if s["stationCode"] == "ST001")
-    ops.post("/piles/1/heartbeats", {})
     guns = owner.get("/stations/" + station["id"] + "/guns?pageSize=100")["items"]
     gun = next(g for g in guns if g["available"])
     vehicle = owner.get("/me/vehicles")["items"][0]
