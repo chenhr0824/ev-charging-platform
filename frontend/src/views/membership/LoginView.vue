@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../../components/AppIcon.vue'
 import { signIn, signedInDestination } from '../../session.js'
+import { demoAccounts } from '../../utils/labels.js'
 import { errorMessage } from '../../utils/apiError.js'
 
 const route = useRoute()
@@ -11,11 +12,6 @@ const username = ref('demo_owner_01')
 const password = ref('Demo123!')
 const pending = ref(false)
 const message = ref(route.query.expired === '1' ? '登录状态已失效，请重新登录。' : '')
-
-const demoAccounts = [
-  ['车主', 'demo_owner_01'], ['车队', 'demo_fleet_01'], ['运维', 'demo_staff_03'],
-  ['管理员', 'demo_staff_04'], ['平台财务', 'demo_staff_01'], ['运营商财务', 'demo_staff_02']
-]
 
 function fill(account) {
   username.value = account
@@ -126,8 +122,8 @@ async function submit() {
         <fieldset class="demo-roles">
           <legend>使用演示账号</legend>
           <div class="role-grid">
-            <button v-for="[role, account] in demoAccounts" :key="account" type="button"
-              :aria-pressed="username === account" @click="fill(account)">{{ role }}</button>
+            <button v-for="account in demoAccounts" :key="account.accountId" type="button"
+              :aria-pressed="username === account.label" @click="fill(account.label)">{{ account.kind }}</button>
           </div>
           <p>演示密码 <code>Demo123!</code></p>
         </fieldset>

@@ -10,7 +10,7 @@ from test_local_database import query
 def main():
     if not (state / "schema-v1.ready").is_file():
         raise RuntimeError("请先启动独立演示库")
-    platform = Session("demo_staff_01")
+    platform = Session("demo_staff_04")
     operator = Session("demo_staff_02")
     key = uuid4().hex[:14]
     # October is closed and the unified fixture already has a valid vehicle binding and tariff.
@@ -70,6 +70,13 @@ def main():
     amount = Decimal(str(submitted["payableAmount"]))
     check(amount==88,"收款 100 元，服务费 10 元，调减 2 元，送审金额 88 元")
     decision = {"party":"PLATFORM","decision":"APPROVE","versionNo":version}
+    for wrong_actor, party in ((operator, "PLATFORM"), (platform, "OPERATOR")):
+        try:
+            wrong_actor.post(path+"/confirmations", dict(decision, party=party))
+        except RuntimeError as exc:
+            check(exc.args[1] == 403, "禁止代表另一方签署 " + party)
+        else:
+            raise AssertionError("跨方签署成功")
     check(platform.post(path+"/confirmations",decision)["status"]=="PENDING_CONFIRMATION","平台单签仍待确认")
     decision["party"]="OPERATOR"
     check(operator.post(path+"/confirmations",decision)["status"]=="CONFIRMED","运营商独立签署后完成双签")

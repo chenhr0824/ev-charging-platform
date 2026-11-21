@@ -8,7 +8,7 @@ from test_local_chain import Session, check
 
 def main():
     owner = Session("demo_owner_01")
-    finance = Session("demo_staff_01")
+    finance = Session("demo_staff_02")
     ops = Session("demo_staff_03")
     ops.post("/piles/1/heartbeats", {})
     gun = next(g for g in owner.get("/stations/1/guns?pageSize=100")["items"] if g["available"])

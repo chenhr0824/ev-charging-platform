@@ -191,6 +191,11 @@ def start():
         requests_marker.touch()
     if sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='ev_charging' AND table_name='charging_order' AND column_name='last_meter_at'") == "0":
         sql("ALTER TABLE ev_charging.charging_order ADD COLUMN last_meter_at DATETIME(3) NULL")
+    accounts_marker = STATE / "five-demo-accounts.ready"
+    if not accounts_marker.exists():
+        run(cli + ["ev_charging"], input=(ROOT / "database/seed/demo_five_accounts.sql").read_bytes(),
+            env=db_env, stdout=subprocess.DEVNULL)
+        accounts_marker.touch()
     app_secret = STATE / "app-password"
     if not app_secret.is_file():
         new_password = secrets.token_hex(32)

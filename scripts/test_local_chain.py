@@ -20,9 +20,10 @@ BASE = "http://127.0.0.1:" + str(int(os.getenv("EV_LOCAL_WEB_PORT", ports.get("w
 
 
 class Session:
-    def __init__(self, name):
+    def __init__(self, name=None):
         self.client = build_opener(HTTPCookieProcessor(CookieJar()))
-        self.post("/auth/login", {"username": name, "password": "Demo123!"})
+        if name:
+            self.post("/auth/login", {"username": name, "password": "Demo123!"})
 
     def get(self, path):
         with self.client.open(BASE + path, timeout=15) as response:
@@ -52,7 +53,7 @@ def main():
     owner = Session("demo_owner_01")
     other_session = Session("demo_owner_01")
     admin = Session("demo_staff_04")
-    finance = Session("demo_staff_01")
+    finance = Session("demo_staff_02")
     uid = owner.get("/me")["memberUserId"]
     stations = owner.get("/stations?pageSize=100")["items"]
     check(len({(s["longitude"], s["latitude"]) for s in stations}) >= 20, "20 个独立站点坐标")
@@ -83,7 +84,16 @@ def main():
     order = next(item for item in results if item)
     order_path = "/orders/" + str(order["id"])
     check(owner.get("/guns/" + gun["id"])["status"] == "OCCUPIED", "订单进行中，枪为占用")
-    second_owner = Session("demo_owner_02")
+    # Exercise a newly registered second driver without a sixth preset login.
+    second_owner = Session()
+    credentials = {"username": "qa_" + key, "password": uuid4().hex}
+    member_id = second_owner.post("/auth/register", credentials)
+    second_owner.post("/auth/login", credentials)
+    second_owner.post("/me/identity", {"legalName":"验收车主"})
+    admin.post("/membership/identity-reviews/" + str(member_id), {"approved":True,"reference":"QA-"+key})
+    second_owner.post("/me/vehicle-bindings", {"plateNo":"QA"+key[:8].upper(), "model":"双枪验收车辆",
+        "batteryCapacityKwh":"60.00","maxChargePowerKw":"80.00","fastChargeSupported":True})
+    second_owner.post("/me/wallet/recharges", {"idempotencyKey":"QA-"+key,"amount":"100.00"})
     free_guns = second_owner.get("/stations/" + station["id"] + "/guns?available=true")["items"]
     other_gun = next(g for g in free_guns if g["pileId"] == gun["pileId"] and g["id"] != gun["id"])
     second_vehicle = second_owner.get("/me/vehicles")["items"][0]
