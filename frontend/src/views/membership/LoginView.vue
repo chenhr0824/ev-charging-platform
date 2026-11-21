@@ -12,6 +12,11 @@ const password = ref('Demo123!')
 const pending = ref(false)
 const message = ref(route.query.expired === '1' ? '登录状态已失效，请重新登录。' : '')
 
+const demoAccounts = [
+  ['车主', 'demo_owner_01'], ['车队', 'demo_fleet_01'], ['运维', 'demo_staff_03'],
+  ['管理员', 'demo_staff_04'], ['平台财务', 'demo_staff_01'], ['运营商财务', 'demo_staff_02']
+]
+
 function fill(account) {
   username.value = account
   password.value = 'Demo123!'
@@ -55,7 +60,7 @@ async function submit() {
         <div class="mark"><AppIcon name="bolt" :size="22" /></div>
         <div>
           <div class="wm-name">充电桩运营服务平台</div>
-          <div class="wm-sub">会员能量台账</div>
+
         </div>
       </div>
 
@@ -100,7 +105,7 @@ async function submit() {
     <div class="login-panel">
       <div class="login-card">
         <h1>账号登录</h1>
-        <p class="sub">使用平台账号登录，会话与权限由服务端统一校验。</p>
+
         <form class="login-form" aria-label="账号登录" :aria-busy="pending" @submit.prevent="submit">
           <div class="field">
             <label for="login-username">用户名</label>
@@ -112,23 +117,33 @@ async function submit() {
             <input id="login-password" v-model="password" class="control" name="password" type="password"
               autocomplete="current-password" maxlength="72" required />
           </div>
-          <div class="login-err" role="alert">{{ message }}</div>
+          <div v-if="message" class="login-err" role="alert">{{ message }}</div>
           <button class="btn btn-primary" type="submit" :disabled="pending">
             {{ pending ? '登录中…' : '登录' }}
           </button>
         </form>
-        <RouterLink to="/register">注册车主账号</RouterLink>
-        <div class="login-demo">
-          演示账号（统一密码 <b class="mono">Demo123!</b>）：
-          <button class="link-btn" type="button" @click="fill('demo_owner_01')">demo_owner_01</button>（车主）·
-          <button class="link-btn" type="button" @click="fill('demo_fleet_01')">demo_fleet_01</button>（车队）·
-          <button class="link-btn" type="button" @click="fill('demo_staff_04')">demo_staff_04</button>（管理员）·
-          <button class="link-btn" type="button" @click="fill('demo_staff_03')">运维</button> ·
-          <button class="link-btn" type="button" @click="fill('demo_staff_01')">平台财务</button> ·
-          <button class="link-btn" type="button" @click="fill('demo_staff_02')">运营商财务</button><br />
-          演示账号使用虚构数据。
-        </div>
+        <RouterLink class="register-link" to="/register">注册车主账号 <AppIcon name="arrowRight" :size="14"/></RouterLink>
+        <fieldset class="demo-roles">
+          <legend>使用演示账号</legend>
+          <div class="role-grid">
+            <button v-for="[role, account] in demoAccounts" :key="account" type="button"
+              :aria-pressed="username === account" @click="fill(account)">{{ role }}</button>
+          </div>
+          <p>演示密码 <code>Demo123!</code></p>
+        </fieldset>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.login-card h1 { margin-bottom:24px }
+.register-link { display:flex; align-items:center; justify-content:center; gap:6px; margin:14px 0 28px; font-weight:600; text-decoration:none }
+.demo-roles { border:0; border-top:1px solid var(--rule-2); margin:0; padding:12px 0 0 }
+.demo-roles legend { padding:0 10px 0 0; color:var(--muted); font-weight:600 }
+.role-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.role-grid button { min-height:38px; border-radius:8px; border:1px solid var(--rule-2); color:var(--ink-2); background:white; font-weight:600 }
+.role-grid button:hover,.role-grid button[aria-pressed=true] { background:var(--charge-100); color:var(--pine-800); border-color:var(--charge) }
+.demo-roles p { margin-top:12px; color:var(--muted); font-size:12px }
+.demo-roles code { font-family:var(--mono) }
+</style>
