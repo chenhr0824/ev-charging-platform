@@ -28,7 +28,7 @@ const events = ref([])
 const eventsTotal = ref(0)
 const eventPage = ref(1)
 const detailVisible = ref(false)
-const assignee = ref('41')
+const assignee = ref('')
 
 // 与共享字典一致：筛选项、表格、详情使用同一套中文名称
 const STATUS_LABEL = {
@@ -59,7 +59,7 @@ async function load() {
       pageSize: pageSize.value
     })
     rows.value = data.data.items
-    total.value = data.data.total
+    total.value = Number(data.data.total) || 0
     message.value = ''
   } catch (error) {
     tip(error.response?.data?.message || '查询失败', 'error')
@@ -132,7 +132,7 @@ onMounted(load)
     </ElSelect>
     <ElButton type="primary" :loading="loading" @click="page = 1; load()">查询</ElButton>
     <ElButton @click="reset">重置</ElButton>
-    <span class="label">派单人：</span>
+    <span class="label">受派人：</span>
     <ElInput v-model="assignee" placeholder="受派人账号" style="width: 120px" />
   </section>
 
@@ -161,12 +161,14 @@ onMounted(load)
       <template #default="{ row }">{{ shortDateTime(row.responseDeadline) }}</template>
     </ElTableColumn>
     <ElTableColumn label="操作" min-width="170">
+      <template #default="{ row }">
         <template v-if="canManage">
           <ElButton v-if="row.status === 'OPEN'" size="small" @click.stop="doAcknowledge(row)">确认</ElButton>
           <ElButton v-if="['OPEN', 'ACKNOWLEDGED'].includes(row.status)" size="small" type="primary"
                     @click.stop="doAssign(row)">派单</ElButton>
         </template>
         <span v-else class="readonly">—</span>
+      </template>
     </ElTableColumn>
   </ElTable>
 
