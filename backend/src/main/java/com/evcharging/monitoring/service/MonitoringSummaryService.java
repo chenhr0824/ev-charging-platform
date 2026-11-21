@@ -21,20 +21,21 @@ public class MonitoringSummaryService {
         this.alarmMapper = alarmMapper;
     }
 
-    public MonitoringSummary build(Long stationId, LocalDateTime from, LocalDateTime to) {
+    public MonitoringSummary build(Long stationId, LocalDateTime from, LocalDateTime to,
+                                   java.util.List<Long> operatorIds) {
         if (from == null || to == null) {
             throw MonitoringException.invalid("from 与 to 必填");
         }
         if (!from.isBefore(to)) {
             throw MonitoringException.invalidTimeRange("from 必须早于 to");
         }
-        long readingCount = summaryMapper.countReadings(stationId, from, to);
-        long alarmCount = alarmMapper.countInRange(stationId, from, to, false, false);
-        long openAlarmCount = alarmMapper.countInRange(stationId, from, to, true, false);
-        long overdueAlarmCount = alarmMapper.countInRange(stationId, from, to, false, true);
-        long closedWorkOrderCount = summaryMapper.countWorkOrders(stationId, from, to, "CLOSED");
-        long cancelledWorkOrderCount = summaryMapper.countWorkOrders(stationId, from, to, "CANCELLED");
-        long allWorkOrders = summaryMapper.countWorkOrders(stationId, from, to, null);
+        long readingCount = summaryMapper.countReadings(stationId, from, to, operatorIds);
+        long alarmCount = alarmMapper.countInRange(stationId, from, to, false, false, operatorIds);
+        long openAlarmCount = alarmMapper.countInRange(stationId, from, to, true, false, operatorIds);
+        long overdueAlarmCount = alarmMapper.countInRange(stationId, from, to, false, true, operatorIds);
+        long closedWorkOrderCount = summaryMapper.countWorkOrders(stationId, from, to, "CLOSED", operatorIds);
+        long cancelledWorkOrderCount = summaryMapper.countWorkOrders(stationId, from, to, "CANCELLED", operatorIds);
+        long allWorkOrders = summaryMapper.countWorkOrders(stationId, from, to, null, operatorIds);
         long activeWorkOrderCount = allWorkOrders - closedWorkOrderCount - cancelledWorkOrderCount;
         return new MonitoringSummary(readingCount, alarmCount, openAlarmCount,
                 overdueAlarmCount, activeWorkOrderCount, closedWorkOrderCount);

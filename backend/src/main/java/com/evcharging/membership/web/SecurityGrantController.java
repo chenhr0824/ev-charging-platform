@@ -34,6 +34,16 @@ public class SecurityGrantController {
         return ok(service.permissions(identity.currentActor(), page.page(), page.pageSize(), page.offset()));
     }
 
+    @GetMapping("/accounts/{accountId}/roles")
+    ApiResponse<SecurityGrantViews.AccountRoles> accountRoles(@PathVariable Long accountId) {
+        return ok(service.accountRoles(identity.currentActor(), accountId));
+    }
+
+    @GetMapping("/roles/{roleId}/permissions")
+    ApiResponse<SecurityGrantViews.RolePermissions> rolePermissions(@PathVariable Long roleId) {
+        return ok(service.rolePermissions(identity.currentActor(), roleId));
+    }
+
     @PatchMapping("/accounts/{accountId}/roles")
     ApiResponse<SecurityGrantViews.AccountRoles> accountRoles(@PathVariable Long accountId, @RequestBody JsonNode body) {
         MembershipWeb.fields(body, "roleIds");

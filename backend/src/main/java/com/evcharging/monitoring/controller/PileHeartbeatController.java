@@ -19,10 +19,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class PileHeartbeatController {
     private static final String MANAGE = "monitoring:manage";
 
+    private final com.evcharging.monitoring.mapper.MonitoringScopeMapper scope;
     private final HeartbeatService heartbeatService;
     private final IdentityFacade identityFacade;
 
-    public PileHeartbeatController(HeartbeatService heartbeatService, IdentityFacade identityFacade) {
+    public PileHeartbeatController(HeartbeatService heartbeatService, IdentityFacade identityFacade,
+                                   com.evcharging.monitoring.mapper.MonitoringScopeMapper scope) {
+        this.scope = scope;
         this.heartbeatService = heartbeatService;
         this.identityFacade = identityFacade;
     }
@@ -30,7 +33,9 @@ public class PileHeartbeatController {
     @PostMapping("/{pileId}/heartbeats")
     public ApiResponse<Map<String, Object>> heartbeat(@PathVariable Long pileId) {
         CurrentActor actor = identityFacade.currentActor();
-        identityFacade.requirePermission(actor, MANAGE, null);
+        Long operatorId = scope.findPileOperator(pileId);
+        if (operatorId == null) throw com.evcharging.common.BusinessException.notFound("充电桩不存在");
+        identityFacade.requirePermission(actor, MANAGE, operatorId);
         return new ApiResponse<>("OK", "心跳已接收", heartbeatService.record(pileId));
     }
 }

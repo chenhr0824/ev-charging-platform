@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties = {
         "spring.datasource.url=${assets.test.url}",
         "spring.datasource.username=root",
-        "spring.datasource.password="
+        "spring.datasource.password=${EV_ASSET_TEST_PASSWORD:}"
 })
 @EnabledIfSystemProperty(named = "assets.mysql.tests", matches = "true")
 class AssetFacadeMysqlTest {

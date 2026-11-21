@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS monitor_reading (
   offline_duration_s INT             NULL     COMMENT '离线时长（秒）',
   fault_code         VARCHAR(32)     NULL     COMMENT '设备故障码，正常采集为空',
   created_at         DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '入库时间（UTC）',
-  PRIMARY KEY (id, collected_at),
+  PRIMARY KEY (id, collected_at, pile_id),
   UNIQUE KEY uk_reading_sample (pile_id, gun_key, collected_at),
   KEY idx_reading_pile_time (pile_id, collected_at),
   KEY idx_reading_gun_time (gun_id, collected_at),
@@ -85,8 +85,9 @@ CREATE TABLE IF NOT EXISTS monitor_reading (
     output_voltage_v IS NOT NULL OR output_current_a IS NOT NULL OR power_kw IS NOT NULL
     OR module_temp_c IS NOT NULL OR offline_duration_s IS NOT NULL OR fault_code IS NOT NULL
   )
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '运行数据（按月分区）'
-PARTITION BY RANGE COLUMNS (collected_at) (
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '运行数据（按月分区，每月按桩号分四个子分区）'
+PARTITION BY RANGE COLUMNS (collected_at)
+SUBPARTITION BY HASH(pile_id) SUBPARTITIONS 4 (
   PARTITION p202601 VALUES LESS THAN ('2026-02-01 00:00:00'),
   PARTITION p202602 VALUES LESS THAN ('2026-03-01 00:00:00'),
   PARTITION p202603 VALUES LESS THAN ('2026-04-01 00:00:00'),

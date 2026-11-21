@@ -29,6 +29,19 @@
             <if test="alarmId != null">AND alarm_id = #{alarmId}</if>
             <if test="assigneeAccountId != null">AND assignee_account_id = #{assigneeAccountId}</if>
             <if test="status != null and status != ''">AND status = #{status}</if>
+              <if test="operatorIds != null">
+                  <choose>
+                      <when test="operatorIds.size() > 0">
+                  AND alarm_id IN (
+                      SELECT a.id FROM device_alarm a
+                      JOIN station s ON s.id = a.station_id_snapshot
+                      WHERE s.operator_id IN
+                      <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                  )
+                      </when>
+                      <otherwise>AND 1 = 0</otherwise>
+                  </choose>
+              </if>
         </where>
     </sql>
 

@@ -18,6 +18,16 @@ import java.util.stream.Collectors;
 
 @Service
 public class SecurityGrantService {
+    public SecurityGrantViews.RolePermissions rolePermissions(CurrentActor actor, Long roleId) {
+        requireManager(actor);
+        return new SecurityGrantViews.RolePermissions(roleId, mapper.permissionIds(roleId));
+    }
+
+    public SecurityGrantViews.AccountRoles accountRoles(CurrentActor actor, Long accountId) {
+        requireManager(actor);
+        return new SecurityGrantViews.AccountRoles(accountId, mapper.roleIds(accountId));
+    }
+
     private final SecurityGrantMapper mapper;
     private final IdentityFacade identity;
 

@@ -57,8 +57,8 @@ public class ProfileVehicleService {
                 sensitive.requireKeys();
                 cipher = sensitive.encrypt(normalized);
                 hash = sensitive.hmac(normalized);
-                mask = normalized.substring(0, Math.min(3, normalized.length() - 4)) + "****"
-                        + normalized.substring(normalized.length() - 4);
+                mask = normalized.substring(0, normalized.length() < 9 ? 1 : 3) + "****"
+                        + normalized.substring(normalized.length() - (normalized.length() < 9 ? 2 : 4));
             }
             try {
                 mapper.updatePhone(actor.accountId(), cipher, mask, hash);
@@ -82,6 +82,12 @@ public class ProfileVehicleService {
     public VehicleView bind(CurrentActor actor, String plateNo, String model, BigDecimal batteryCapacityKwh,
                             BigDecimal maxChargePowerKw, boolean fastChargeSupported) {
         lockOwner(actor);
+        return bindVehicle(actor.memberUserId(), plateNo, model, batteryCapacityKwh, maxChargePowerKw, fastChargeSupported);
+    }
+
+    // Caller has locked the owner, or has just created the member in the same transaction.
+    VehicleView bindVehicle(Long userId, String plateNo, String model, BigDecimal batteryCapacityKwh,
+                            BigDecimal maxChargePowerKw, boolean fastChargeSupported) {
         var plate = plateNo == null ? "" : plateNo.trim().toUpperCase(Locale.ROOT);
         if (!plate.matches("[\\p{IsHan}A-Z0-9·-]{2,20}")) {
             throw BusinessException.invalid("plateNo 格式无效");
@@ -112,7 +118,7 @@ public class ProfileVehicleService {
             if (previousEnd != null && previousEnd.isAfter(now)) {
                 throw BusinessException.conflict("STATE_CONFLICT", "车辆历史绑定时间晚于当前时间");
             }
-            var binding = new ProfileVehicleMapper.NewBinding(vehicle.id(), actor.memberUserId(), now);
+            var binding = new ProfileVehicleMapper.NewBinding(vehicle.id(), userId, now);
             mapper.insertBinding(binding);
             return vehicle(vehicle, binding.getId(), now);
         } catch (DuplicateKeyException failure) {

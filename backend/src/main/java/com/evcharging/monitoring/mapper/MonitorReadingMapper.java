@@ -19,19 +19,21 @@ public interface MonitorReadingMapper {
 
     MonitorReading findLatestByPileGun(@Param("pileId") Long pileId, @Param("gunId") Long gunId);
 
-    List<MonitorReading> findPileLatestAll();
+    List<MonitorReading> findPileLatestAll(@Param("operatorIds") List<Long> operatorIds);
 
     List<MonitorReading> findPage(@Param("pileId") Long pileId,
                                   @Param("gunId") Long gunId,
                                   @Param("from") LocalDateTime from,
                                   @Param("to") LocalDateTime to,
+                                    @Param("operatorIds") List<Long> operatorIds,
                                   @Param("offset") int offset,
                                   @Param("limit") int limit);
 
     long count(@Param("pileId") Long pileId,
                @Param("gunId") Long gunId,
                @Param("from") LocalDateTime from,
-               @Param("to") LocalDateTime to);
+                 @Param("to") LocalDateTime to,
+                 @Param("operatorIds") List<Long> operatorIds);
 
     LocalDateTime findLastCollectedAt(@Param("pileId") Long pileId);
 

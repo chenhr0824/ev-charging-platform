@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElInput, ElOption, ElPagination, ElSelect, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/es/components/button/style/css'
 import 'element-plus/es/components/input/style/css'
@@ -11,6 +11,8 @@ import 'element-plus/es/components/tag/style/css'
 import {
   acknowledgeAlarm, createWorkOrder, fetchAlarm, fetchAlarmEvents, fetchAlarms
 } from '../../api/monitoring.js'
+import { actor } from '../../session.js'
+import { shortDateTime } from '../../utils/format.js'
 
 const loading = ref(false)
 const rows = ref([])
@@ -28,17 +30,19 @@ const eventPage = ref(1)
 const detailVisible = ref(false)
 const assignee = ref('41')
 
+// 与共享字典一致：筛选项、表格、详情使用同一套中文名称
+const STATUS_LABEL = {
+  OPEN: '待响应', ACKNOWLEDGED: '已响应', PROCESSING: '处理中',
+  RECOVERED: '已恢复', CLOSED: '已关闭'
+}
+const LEVEL_LABEL = { CRITICAL: '严重', MAJOR: '重要', WARNING: '警告', INFO: '提示' }
+
+const permissions = computed(() => actor.value?.permissions ?? [])
+const canManage = computed(() => permissions.value.includes('monitoring:manage'))
 const LEVEL_TAG = { CRITICAL: 'danger', MAJOR: 'warning', WARNING: 'info', INFO: 'success' }
 const STATUS_TAG = {
   OPEN: 'danger', ACKNOWLEDGED: 'warning', PROCESSING: 'primary', RECOVERED: 'info', CLOSED: 'success'
 }
-
-function fmtTime(value) {
-  if (!value) return '—'
-  const s = String(value).replace('T', ' ')
-  return s.length >= 16 ? s.slice(5, 16) : s
-}
-
 function tip(text, type = 'info') {
   message.value = text
   messageType.value = type
@@ -114,17 +118,17 @@ onMounted(load)
   <section class="toolbar">
     <ElInput v-model="filters.pileId" placeholder="桩 ID" style="width: 110px" />
     <ElSelect v-model="filters.status" placeholder="状态" clearable style="width: 150px">
-      <ElOption label="OPEN 待响应" value="OPEN" />
-      <ElOption label="ACKNOWLEDGED 已响应" value="ACKNOWLEDGED" />
-      <ElOption label="PROCESSING 处理中" value="PROCESSING" />
-      <ElOption label="RECOVERED 已恢复" value="RECOVERED" />
-      <ElOption label="CLOSED 已关闭" value="CLOSED" />
+      <ElOption label="待响应" value="OPEN" />
+      <ElOption label="已响应" value="ACKNOWLEDGED" />
+      <ElOption label="处理中" value="PROCESSING" />
+      <ElOption label="已恢复" value="RECOVERED" />
+      <ElOption label="已关闭" value="CLOSED" />
     </ElSelect>
     <ElSelect v-model="filters.alarmLevel" placeholder="等级" clearable style="width: 120px">
-      <ElOption label="CRITICAL" value="CRITICAL" />
-      <ElOption label="MAJOR" value="MAJOR" />
-      <ElOption label="WARNING" value="WARNING" />
-      <ElOption label="INFO" value="INFO" />
+      <ElOption label="严重" value="CRITICAL" />
+      <ElOption label="重要" value="MAJOR" />
+      <ElOption label="警告" value="WARNING" />
+      <ElOption label="提示" value="INFO" />
     </ElSelect>
     <ElButton type="primary" :loading="loading" @click="page = 1; load()">查询</ElButton>
     <ElButton @click="reset">重置</ElButton>
@@ -140,28 +144,29 @@ onMounted(load)
     <ElTableColumn prop="alarmCode" label="告警码" width="150" />
     <ElTableColumn label="等级" width="100">
       <template #default="{ row }">
-        <ElTag :type="LEVEL_TAG[row.alarmLevel] || 'info'" size="small">{{ row.alarmLevel }}</ElTag>
+        <ElTag :type="LEVEL_TAG[row.alarmLevel] || 'info'" size="small">{{ LEVEL_LABEL[row.alarmLevel] || row.alarmLevel }}</ElTag>
       </template>
     </ElTableColumn>
     <ElTableColumn prop="pileId" label="桩" width="70" />
     <ElTableColumn prop="gunId" label="枪" width="70" />
     <ElTableColumn label="状态" width="130">
       <template #default="{ row }">
-        <ElTag :type="STATUS_TAG[row.status] || 'info'" size="small">{{ row.status }}</ElTag>
+        <ElTag :type="STATUS_TAG[row.status] || 'info'" size="small">{{ STATUS_LABEL[row.status] || row.status }}</ElTag>
       </template>
     </ElTableColumn>
     <ElTableColumn label="发生时间" width="105">
-      <template #default="{ row }">{{ fmtTime(row.occurredAt) }}</template>
+      <template #default="{ row }">{{ shortDateTime(row.occurredAt) }}</template>
     </ElTableColumn>
     <ElTableColumn label="响应截止" width="105">
-      <template #default="{ row }">{{ fmtTime(row.responseDeadline) }}</template>
+      <template #default="{ row }">{{ shortDateTime(row.responseDeadline) }}</template>
     </ElTableColumn>
     <ElTableColumn label="操作" min-width="170">
-      <template #default="{ row }">
-        <ElButton v-if="row.status === 'OPEN'" size="small" @click.stop="doAcknowledge(row)">确认</ElButton>
-        <ElButton v-if="['OPEN', 'ACKNOWLEDGED'].includes(row.status)" size="small" type="primary"
-                  @click.stop="doAssign(row)">派单</ElButton>
-      </template>
+        <template v-if="canManage">
+          <ElButton v-if="row.status === 'OPEN'" size="small" @click.stop="doAcknowledge(row)">确认</ElButton>
+          <ElButton v-if="['OPEN', 'ACKNOWLEDGED'].includes(row.status)" size="small" type="primary"
+                    @click.stop="doAssign(row)">派单</ElButton>
+        </template>
+        <span v-else class="readonly">—</span>
     </ElTableColumn>
   </ElTable>
 
@@ -174,21 +179,21 @@ onMounted(load)
     <h2>告警 #{{ detail.id }} 详情</h2>
     <p>
       <strong>{{ detail.alarmCode }}</strong>
-      ｜ 等级 {{ detail.alarmLevel }}
-      ｜ 状态 {{ detail.status }}
+      ｜ 等级 {{ LEVEL_LABEL[detail.alarmLevel] || detail.alarmLevel }}
+      ｜ 状态 {{ STATUS_LABEL[detail.status] || detail.status }}
       ｜ 场站 {{ detail.stationIdSnapshot }}
       ｜ 桩 {{ detail.pileId }}<span v-if="detail.gunId"> / 枪 {{ detail.gunId }}</span>
     </p>
     <p>
-      发生 {{ fmtTime(detail.occurredAt) }}
-      ｜ 响应截止 {{ fmtTime(detail.responseDeadline) }}
+      发生 {{ shortDateTime(detail.occurredAt) }}
+      ｜ 响应截止 {{ shortDateTime(detail.responseDeadline) }}
       ｜ 观察 {{ detail.recoveryCheckMinutes }} 分钟
       ｜ 升级 {{ detail.escalationLevel }} 次
     </p>
     <h3>事件时间线（{{ eventsTotal }} 条）</h3>
     <ul>
       <li v-for="e in events" :key="e.id">
-        {{ fmtTime(e.eventAt) }} — {{ e.eventType }}：{{ e.content || '—' }}
+        {{ shortDateTime(e.eventAt) }} — {{ e.eventType }}：{{ e.content || '—' }}
       </li>
     </ul>
     <ElButton @click="detailVisible = false">收起</ElButton>
@@ -197,6 +202,7 @@ onMounted(load)
 
 <style scoped>
 .toolbar { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
+.readonly { color: #b0c0bc; }
 .label { color: #5a7a75; font-size: .9rem; }
 .loading-tip { color: #5a7a75; }
 .tip.info { color: #1a8f6f; }

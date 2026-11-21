@@ -23,6 +23,7 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -34,6 +35,7 @@ public class PaymentService {
     private final ChargingOrderMapper orderMapper;
     private final PaymentRecordMapper paymentMapper;
     private final PaymentRefundMapper refundMapper;
+    private final com.evcharging.membership.mapper.WalletMapper walletMapper;
     private final MemberPort memberPort;
     private final BillingAccess access;
     private final BusinessNumberGenerator numbers;
@@ -43,6 +45,7 @@ public class PaymentService {
                           PaymentRecordMapper paymentMapper,
                           PaymentRefundMapper refundMapper,
                           MemberPort memberPort,
+                          com.evcharging.membership.mapper.WalletMapper walletMapper,
                           BillingAccess access,
                           BusinessNumberGenerator numbers,
                           Clock clock) {
@@ -50,14 +53,15 @@ public class PaymentService {
         this.paymentMapper = paymentMapper;
         this.refundMapper = refundMapper;
         this.memberPort = memberPort;
+        this.walletMapper = walletMapper;
         this.access = access;
         this.numbers = numbers;
         this.clock = clock;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Payment pay(CurrentActor actor, long orderId, BillingRequests.Payment request) {
-        ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
+        ChargingOrder order = lockedOrder(actor, orderId);
         access.requireRead(actor, order);
 
         // 幂等重试优先于状态校验：支付成功后客户端重发同一 paymentNo 应拿回原结果，
@@ -74,7 +78,7 @@ public class PaymentService {
             throw BusinessException.conflict("STATE_CONFLICT", "当前订单状态不允许支付");
         }
         if (!"BALANCE".equals(request.channel()) && !access.canManage(actor)) {
-            throw BusinessException.forbidden("V1 车主仅支持余额支付");
+            throw BusinessException.forbidden("CHANNEL_FORBIDDEN", "V1 车主仅支持余额支付");
         }
 
         BigDecimal paid = value(paymentMapper.sumPaidByOrder(orderId));
@@ -92,15 +96,14 @@ public class PaymentService {
         payment.paymentNo = request.paymentNo();
         payment.orderId = orderId;
         payment.paymentChannel = request.channel();
-        payment.transactionNo = "SIM-" + request.paymentNo();
+        payment.transactionNo = payment.paymentChannel + "-" + request.paymentNo();
         payment.amount = amount;
         payment.paidAt = TimeSupport.toDatabase(now);
         paymentMapper.insert(payment);
 
-        MemberPort.WalletResult wallet = memberPort.debitForPayment(order.userId, orderId, payment.id,
+        if ("BALANCE".equals(payment.paymentChannel)) {
+            memberPort.debitForPayment(order.userId, orderId, payment.id,
                 amount, "PAY:" + request.paymentNo());
-        if (wallet.simulated()) {
-            log.warn("支付 {} 使用演示钱包适配器，未写 D 的余额流水", request.paymentNo());
         }
 
         BigDecimal totalPaid = paid.add(amount);
@@ -110,14 +113,14 @@ public class PaymentService {
         return paymentView(payment);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Refund refund(CurrentActor actor, long paymentId, BillingRequests.Refund request) {
         access.requireBillingManage(actor);
         PaymentRecord snapshot = paymentMapper.selectById(paymentId);
         if (snapshot == null) {
             throw BusinessException.notFound("支付记录不存在");
         }
-        ChargingOrder order = orderMapper.selectByIdForUpdate(snapshot.orderId);
+        ChargingOrder order = lockedOrder(actor, snapshot.orderId);
         access.requireRead(actor, order);
         PaymentRecord payment = paymentMapper.selectByIdForUpdate(paymentId);
         if (payment == null) {
@@ -151,12 +154,11 @@ public class PaymentService {
         refund.reason = request.reason();
         refundMapper.insert(refund);
 
-        String transactionNo = "SIMREF-" + refund.refundNo;
+        String transactionNo = "REF-" + refund.refundNo;
         refundMapper.markSucceeded(refund.id, transactionNo, TimeSupport.toDatabase(now));
-        MemberPort.WalletResult wallet = memberPort.creditForRefund(order.userId, payment.orderId,
-                paymentId, refund.id, amount, "REFUND:" + request.idempotencyKey());
-        if (wallet.simulated()) {
-            log.warn("退款 {} 使用演示钱包适配器，未写 D 的余额流水", refund.refundNo);
+        if ("BALANCE".equals(payment.paymentChannel)) {
+            memberPort.creditForRefund(order.userId, payment.orderId,
+                paymentId, refund.id, amount, "REFUND:" + refund.refundNo);
         }
         PaymentRefund saved = refundMapper.selectByIdForUpdate(refund.id);
         return refundView(saved);
@@ -205,6 +207,13 @@ public class PaymentService {
                 TimeSupport.toClient(refund.requestedAt),
                 refund.completedAt == null ? null : TimeSupport.toClient(refund.completedAt),
                 refund.reason);
+    }
+
+    private ChargingOrder lockedOrder(CurrentActor actor, long id) {
+        ChargingOrder snapshot = orderMapper.selectById(id);
+        access.requireRead(actor, snapshot);
+        walletMapper.lockMemberStatus(snapshot.userId);
+        return orderMapper.selectByIdForUpdate(id);
     }
 
     private BigDecimal value(BigDecimal amount) {

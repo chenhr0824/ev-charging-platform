@@ -23,7 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 @SpringBootTest(properties = {
         "spring.datasource.url=${assets.test.url}",
-        "spring.datasource.username=root", "spring.datasource.password=",
+        "spring.datasource.username=root", "spring.datasource.password=${EV_ASSET_TEST_PASSWORD:}",
         "assets.phone-key=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="})
 @org.springframework.context.annotation.Import(StationIntegrationTest.TestIdentity.class)
 @AutoConfigureMockMvc

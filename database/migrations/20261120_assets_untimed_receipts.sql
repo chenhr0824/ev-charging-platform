@@ -1,5 +1,5 @@
 -- Apply after 20261120_assets_support.sql.
-USE ev_charging;
+-- Use the database selected by the caller.
 
 -- Earlier builds stored processing time as occurrence time for these untimed
 -- commands. Clear those times so only source timestamps advance the watermark.

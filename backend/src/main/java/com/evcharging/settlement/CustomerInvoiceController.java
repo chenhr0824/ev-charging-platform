@@ -65,6 +65,14 @@ public class CustomerInvoiceController {
     private static void limit(BigDecimal requested,BigDecimal available){
         if(requested.compareTo(available)>0) throw BusinessException.conflict("INVOICE_LIMIT_EXCEEDED","金额超过可开票或可红冲余额");
     }
+    private BigDecimal availableToInvoice(Order order, long excludedId) {
+        var reserved = db.queryForObject("""
+                SELECT COALESCE(SUM(IF(kind='RED',-amount,amount)),0) FROM customer_invoice_record
+                WHERE order_id=? AND id<>? AND status IN ('APPLIED','PROCESSING','ISSUED')
+                """, BigDecimal.class, order.id(), excludedId);
+        return order.netPaidAmount().subtract(reserved);
+    }
+
     private static void state(Map<String,Object> row,String... states){
         if(!"BLUE".equals(row.get("kind")) || !Arrays.asList(states).contains(row.get("status"))) throw BusinessException.conflict("INVALID_STATE","当前票据状态不允许此操作");
     }
@@ -82,7 +90,7 @@ public class CustomerInvoiceController {
                 && body.amount.compareTo((BigDecimal)r.get("amount"))==0) return result(((Number)r.get("id")).longValue());
             throw BusinessException.conflict("IDEMPOTENCY_CONFLICT","申请号已关联其他内容");
         }
-        limit(body.amount,order.netPaidAmount());
+        limit(body.amount,availableToInvoice(order,0));
         db.update("INSERT INTO customer_invoice_record(application_no,member_user_id,order_id,kind,title,tax_no_cipher,tax_no_mask,delivery_email_cipher,delivery_email_mask,amount,status,applied_at) VALUES(?,?,?,'BLUE',?,?,?,?,?,?,'APPLIED',UTC_TIMESTAMP(3))",
                 body.applicationNo,order.userId(),body.orderId,body.title,tax==null?null:pii.encrypt(tax),taxMask(tax),pii.encrypt(body.deliveryEmail),emailMask(body.deliveryEmail),body.amount);
         return result(db.queryForObject("SELECT LAST_INSERT_ID()",Long.class));
@@ -91,7 +99,7 @@ public class CustomerInvoiceController {
     public ApiResponse<Object> resubmit(@PathVariable long id,@RequestBody Application body){
         validate(body);
         var order=invoiceOrder(id,true);
-        state(row(id),"REJECTED");limit(body.amount,order.netPaidAmount());
+        state(row(id),"REJECTED");limit(body.amount,availableToInvoice(order,id));
         var tax=tax(body);
         db.update("UPDATE customer_invoice_record SET title=?,tax_no_cipher=?,tax_no_mask=?,delivery_email_cipher=?,delivery_email_mask=?,amount=?,status='APPLIED',applied_at=UTC_TIMESTAMP(3) WHERE id=?",
                 body.title,tax==null?null:pii.encrypt(tax),taxMask(tax),pii.encrypt(body.deliveryEmail),emailMask(body.deliveryEmail),body.amount,id);
@@ -127,7 +135,7 @@ public class CustomerInvoiceController {
         var order=invoiceOrder(id,false);var r=row(id);
         text(body.invoiceNo,64);file(body.fileReference);
         if("ISSUED".equals(r.get("status")) && body.invoiceNo.equals(r.get("invoice_no")) && body.fileReference.equals(r.get("file_reference"))) return result(id);
-        state(r,"PROCESSING");limit((BigDecimal)r.get("amount"),order.netPaidAmount());
+        state(r,"PROCESSING");limit((BigDecimal)r.get("amount"),availableToInvoice(order,id));
         db.update("UPDATE customer_invoice_record SET status='ISSUED',invoice_no=?,file_reference=?,issued_at=UTC_TIMESTAMP(3) WHERE id=?",body.invoiceNo,body.fileReference,id);
         return result(id);
     }

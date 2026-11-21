@@ -1,4 +1,5 @@
 <script setup>
+import { businessLabel } from '../../utils/labels'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ElButton, ElCard, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/es/components/button/style/css'
@@ -10,6 +11,7 @@ import * as echarts from 'echarts/core'
 import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
+import { shortDateTime } from '../../utils/format.js'
 import { fetchActiveAlarms, fetchLatestReadings } from '../../api/monitoring.js'
 
 echarts.use([BarChart, LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
@@ -70,12 +72,6 @@ function renderChart() {
 }
 
 function resize() { chart?.resize() }
-
-function fmtTime(value) {
-  if (!value) return '—'
-  return String(value).replace('T', ' ').slice(5, 16)
-}
-
 onMounted(() => {
   load()
   timer = setInterval(load, 30000) // 与后端扫描周期一致
@@ -109,7 +105,7 @@ onUnmounted(() => {
       <ElTableColumn prop="pileId" label="桩" width="80" />
       <ElTableColumn prop="gunId" label="枪" width="80" />
       <ElTableColumn label="采集时间" width="115">
-        <template #default="{ row }">{{ fmtTime(row.collectedAt) }}</template>
+        <template #default="{ row }">{{ shortDateTime(row.collectedAt) }}</template>
       </ElTableColumn>
       <ElTableColumn prop="outputVoltageV" label="电压 V" width="100" />
       <ElTableColumn prop="outputCurrentA" label="电流 A" width="100" />
@@ -131,9 +127,9 @@ onUnmounted(() => {
     <ElTable :data="alarms" size="small">
       <ElTableColumn prop="id" label="ID" width="70" />
       <ElTableColumn prop="alarmCode" label="告警码" width="160" />
-      <ElTableColumn prop="alarmLevel" label="等级" width="100" />
+      <ElTableColumn label="等级" width="100"><template #default="{row}"><ElTag>{{ businessLabel(row.alarmLevel) }}</ElTag></template></ElTableColumn>
       <ElTableColumn prop="pileId" label="桩" width="80" />
-      <ElTableColumn prop="status" label="状态" width="130" />
+      <ElTableColumn label="状态" width="130"><template #default="{row}"><ElTag>{{ businessLabel(row.status) }}</ElTag></template></ElTableColumn>
       <ElTableColumn prop="responseDeadline" label="响应截止" width="190" />
       <ElTableColumn prop="escalationLevel" label="升级次数" width="100" />
     </ElTable>

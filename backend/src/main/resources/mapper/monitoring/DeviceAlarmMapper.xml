@@ -32,6 +32,17 @@
             <if test="alarmLevel != null and alarmLevel != ''">AND alarm_level = #{alarmLevel}</if>
             <if test="from != null">AND occurred_at &gt;= #{from}</if>
             <if test="to != null">AND occurred_at &lt; #{to}</if>
+            <if test="operatorIds != null">
+                <choose>
+                    <when test="operatorIds.size() > 0">
+                        AND station_id_snapshot IN (
+                            SELECT s.id FROM station s WHERE s.operator_id IN
+                            <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                        )
+                    </when>
+                    <otherwise>AND 1 = 0</otherwise>
+                </choose>
+            </if>
         </where>
     </sql>
 
@@ -50,6 +61,17 @@
     <select id="findActiveList" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
         SELECT * FROM device_alarm
          WHERE status IN ('OPEN', 'ACKNOWLEDGED', 'PROCESSING')
+              <if test="operatorIds != null">
+                  <choose>
+                      <when test="operatorIds.size() > 0">
+                  AND station_id_snapshot IN (
+                      SELECT s.id FROM station s WHERE s.operator_id IN
+                      <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                  )
+                      </when>
+                      <otherwise>AND 1 = 0</otherwise>
+                  </choose>
+              </if>
          ORDER BY response_deadline, id
     </select>
 
@@ -129,7 +151,18 @@
             <if test="from != null">AND occurred_at &gt;= #{from}</if>
             <if test="to != null">AND occurred_at &lt; #{to}</if>
             <if test="onlyOpen">AND status IN ('OPEN', 'ACKNOWLEDGED', 'PROCESSING')</if>
-            <if test="onlyOverdue">AND status = 'OPEN' AND acknowledged_at IS NULL AND response_deadline &lt; NOW(3)</if>
+            <if test="onlyOverdue">AND status = 'OPEN' AND acknowledged_at IS NULL AND response_deadline &lt; UTC_TIMESTAMP(3)</if>
+            <if test="operatorIds != null">
+                <choose>
+                    <when test="operatorIds.size() > 0">
+                        AND station_id_snapshot IN (
+                            SELECT s.id FROM station s WHERE s.operator_id IN
+                            <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                        )
+                    </when>
+                    <otherwise>AND 1 = 0</otherwise>
+                </choose>
+            </if>
         </where>
     </select>
 </mapper>

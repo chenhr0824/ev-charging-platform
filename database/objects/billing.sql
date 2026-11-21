@@ -130,7 +130,7 @@ SELECT
   COALESCE(SUM(d.service_fee_amount), 0)  AS service_fee_amount,
   COALESCE(SUM(d.total_amount), 0)        AS total_amount
 FROM charging_rule r
-JOIN charging_time_period tp ON tp.time_type = r.time_type
+JOIN charging_time_period tp ON tp.station_id = r.station_id AND tp.time_type = r.time_type
 LEFT JOIN order_billing_detail d ON d.rule_id = r.id
 GROUP BY r.id, r.station_id, r.time_type, tp.start_time, tp.end_time,
          r.version_no, r.electricity_price, r.service_fee_price,

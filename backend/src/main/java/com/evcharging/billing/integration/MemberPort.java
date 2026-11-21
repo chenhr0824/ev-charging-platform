@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * D 模块 MemberFacade 的 B 侧调用端口。D 实现后替换本地演示适配器。
+ * D 模块 MemberFacade 的 B 侧调用端口。用于会员开充校验、优惠券和钱包记账。
  * 所有方法都在 B 的外层事务中执行，不得另开独立事务。
  */
 public interface MemberPort {
@@ -28,6 +28,6 @@ public interface MemberPort {
     record CouponResult(Long issueId, BigDecimal discountAmount, Long redemptionId) {
     }
 
-    record WalletResult(Long accountTransactionId, BigDecimal balanceAfter, boolean simulated) {
+    record WalletResult(Long accountTransactionId, BigDecimal balanceAfter) {
     }
 }

@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface ChargingRuleMapper {
-    List<ChargingTimePeriod> selectTimePeriods();
+    List<ChargingTimePeriod> selectTimePeriods(@Param("stationId") Long stationId);
 
     ChargingRule selectById(@Param("id") long id);
 

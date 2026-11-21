@@ -36,7 +36,9 @@ export function homeForActor(current) {
       ? { name: 'fleet', params: { fleetId: String(current.fleetId) } }
       : { name: 'fleet-lookup' }
   }
-  return { name: 'connection' }
+  if (permissions.includes('monitoring:read')) return { name: 'monitoring-dashboard' }
+  if (permissions.includes('settlement:read')) return { name: 'settlements' }
+  return { name: 'forbidden' }
 }
 
 export function signedInDestination(router, path) {
@@ -45,7 +47,7 @@ export function signedInDestination(router, path) {
     const destination = router.resolve(path)
     if (destination.matched.length && destination.name !== 'login') {
       const required = destination.meta.permission
-      if (!required || current?.permissions?.includes(required)) return destination.fullPath
+      if (!required || (destination.meta.anyPermissions ?? [required]).some(p => current?.permissions?.includes(p))) return destination.fullPath
     }
   }
   return homeForActor(current)

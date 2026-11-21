@@ -24,6 +24,7 @@ public interface DeviceAlarmMapper {
                                @Param("alarmLevel") String alarmLevel,
                                @Param("from") LocalDateTime from,
                                @Param("to") LocalDateTime to,
+                                 @Param("operatorIds") List<Long> operatorIds,
                                @Param("offset") int offset,
                                @Param("limit") int limit);
 
@@ -33,9 +34,10 @@ public interface DeviceAlarmMapper {
                @Param("status") String status,
                @Param("alarmLevel") String alarmLevel,
                @Param("from") LocalDateTime from,
-               @Param("to") LocalDateTime to);
+               @Param("to") LocalDateTime to,
+               @Param("operatorIds") List<Long> operatorIds);
 
-    List<DeviceAlarm> findActiveList();
+    List<DeviceAlarm> findActiveList(@Param("operatorIds") List<Long> operatorIds);
 
     int acknowledge(@Param("id") Long id, @Param("acknowledgedAt") LocalDateTime acknowledgedAt);
 
@@ -64,5 +66,6 @@ long countInRange(@Param("stationId") Long stationId,
                       @Param("from") LocalDateTime from,
                       @Param("to") LocalDateTime to,
                       @Param("onlyOpen") boolean onlyOpen,
-                      @Param("onlyOverdue") boolean onlyOverdue);
+                        @Param("onlyOverdue") boolean onlyOverdue,
+                        @Param("operatorIds") List<Long> operatorIds);
 }

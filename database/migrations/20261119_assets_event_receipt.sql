@@ -1,6 +1,6 @@
 -- Apply after database/init.sql and before starting the A backend.
 -- Persists source event outcomes, including no-op refreshes. It does not rewrite existing data.
-USE ev_charging;
+-- Use the database selected by the caller.
 CREATE TABLE IF NOT EXISTS asset_event_receipt (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     source_module VARCHAR(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
