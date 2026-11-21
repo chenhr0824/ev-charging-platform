@@ -45,7 +45,7 @@ class AlarmServiceTest {
     @Test
     void acknowledgeMovesOpenAlarmToAcknowledged() {
         jdbc.update("UPDATE device_alarm SET status='OPEN', acknowledged_at=NULL WHERE id=?", 11);
-        DeviceAlarm updated = alarmService.acknowledge(11L, 41L, "测试确认");
+        DeviceAlarm updated = alarmService.acknowledge(11L, 44L, "测试确认");
         assertThat(updated.getStatus()).isEqualTo("ACKNOWLEDGED");
         assertThat(updated.getAcknowledgedAt()).isNotNull();
     }
@@ -53,15 +53,15 @@ class AlarmServiceTest {
     @Test
     void acknowledgeTwiceIsRejected() {
         jdbc.update("UPDATE device_alarm SET status='OPEN', acknowledged_at=NULL WHERE id=?", 12);
-        alarmService.acknowledge(12L, 41L, "第一次");
-        assertThatThrownBy(() -> alarmService.acknowledge(12L, 41L, "第二次"))
+        alarmService.acknowledge(12L, 44L, "第一次");
+        assertThatThrownBy(() -> alarmService.acknowledge(12L, 44L, "第二次"))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("STATE_CONFLICT");
     }
 
     @Test
     void acknowledgeClosedAlarmIsRejected() {
-        assertThatThrownBy(() -> alarmService.acknowledge(1L, 41L, null))
+        assertThatThrownBy(() -> alarmService.acknowledge(1L, 44L, null))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("STATE_CONFLICT");
     }
@@ -92,8 +92,8 @@ class AlarmServiceTest {
 
     @Test
     void pageFiltersByTimeRange() {
-        LocalDateTime from = LocalDateTime.of(2026, 12, 1, 0, 0);
-        LocalDateTime to = LocalDateTime.of(2026, 12, 3, 0, 0);
+        LocalDateTime from = LocalDateTime.of(2026, 11, 1, 0, 0);
+        LocalDateTime to = LocalDateTime.of(2026, 11, 3, 0, 0);
         PageResult<DeviceAlarm> page = alarmService.page(null, null, null, null, null, from, to, null, 1, 50);
         assertThat(page.total()).isEqualTo(20);
     }
@@ -101,7 +101,7 @@ class AlarmServiceTest {
     @Test
     void pageRejectsInvertedTimeRange() {
         assertThatThrownBy(() -> alarmService.page(null, null, null, null, null,
-                LocalDateTime.of(2026, 12, 3, 0, 0), LocalDateTime.of(2026, 12, 1, 0, 0), null, 1, 10))
+                LocalDateTime.of(2026, 11, 3, 0, 0), LocalDateTime.of(2026, 11, 1, 0, 0), null, 1, 10))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("INVALID_TIME_RANGE");
     }
