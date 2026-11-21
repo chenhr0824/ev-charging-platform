@@ -10,6 +10,10 @@ public final class SecurityGrantViews {
     private SecurityGrantViews() {
     }
 
+    public record Account(@JsonSerialize(using = ToStringSerializer.class) Long id,
+                          String username, String accountType, String status) {
+    }
+
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record Role(
             @JsonSerialize(using = ToStringSerializer.class) Long id,

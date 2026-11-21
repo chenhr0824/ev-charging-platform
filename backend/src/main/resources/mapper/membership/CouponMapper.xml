@@ -43,6 +43,28 @@
         <if test="lock">FOR UPDATE</if>
     </select>
 
+    <select id="activityStats" resultType="com.evcharging.membership.mapper.CouponMapper$ActivityStats">
+        SELECT activity_id, actual_issued_count, redeemed_count, redemption_rate_pct
+        FROM v_coupon_activity_redemption_rate WHERE activity_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <sql id="targetFilter">
+        FROM member_user m JOIN sys_account a ON a.id = m.account_id
+        WHERE m.status = 'ACTIVE'
+        <if test="activity.targetMemberLevel != null">AND m.member_level = #{activity.targetMemberLevel}</if>
+        <if test="activity.targetFleetId != null">AND m.fleet_id = #{activity.targetFleetId}</if>
+        <if test="activity.targetUserId != null">AND m.id = #{activity.targetUserId}</if>
+        <if test="keyword != null and keyword != ''">
+            AND (CAST(m.id AS CHAR) LIKE CONCAT('%', #{keyword}, '%') OR a.phone_mask LIKE CONCAT('%', #{keyword}, '%'))
+        </if>
+    </sql>
+    <select id="targetCount" resultType="long">SELECT COUNT(*) <include refid="targetFilter"/></select>
+    <select id="targets" resultType="com.evcharging.membership.mapper.CouponMapper$TargetRow">
+        SELECT m.id AS user_id, a.phone_mask, m.member_level, m.fleet_id
+        <include refid="targetFilter"/> ORDER BY m.id LIMIT #{pageSize} OFFSET #{offset}
+    </select>
+
     <select id="lockMember" resultType="com.evcharging.membership.mapper.CouponMapper$MemberRow">
         SELECT id, status, member_level, fleet_id FROM member_user WHERE id = #{userId} FOR UPDATE
     </select>

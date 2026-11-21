@@ -39,12 +39,19 @@
         SELECT id, permission_code, permission_name, resource_type, parent_id, route_path,
                component_key, sort_order, http_method, resource_path, description
         FROM sys_permission
+        WHERE permission_code NOT LIKE 'test:action:%'
         ORDER BY created_at DESC, id DESC
         LIMIT #{limit} OFFSET #{offset}
     </select>
     <select id="permissionCount" resultType="long">
-        SELECT COUNT(*) FROM sys_permission
+        SELECT COUNT(*) FROM sys_permission WHERE permission_code NOT LIKE 'test:action:%'
     </select>
+    <select id="accounts" resultType="com.evcharging.membership.dto.SecurityGrantViews$Account">
+        SELECT id, username, account_type, status FROM sys_account ORDER BY id LIMIT #{limit} OFFSET #{offset}
+    </select>
+    <select id="accountCount" resultType="long">SELECT COUNT(*) FROM sys_account</select>
+    <select id="roleExists" resultType="int">SELECT COUNT(*) FROM sys_role WHERE id = #{roleId}</select>
+    <select id="accountExists" resultType="int">SELECT COUNT(*) FROM sys_account WHERE id = #{accountId}</select>
 
     <select id="lockCatalog" resultType="long">
         SELECT id FROM sys_permission WHERE permission_code = 'security:manage' FOR UPDATE

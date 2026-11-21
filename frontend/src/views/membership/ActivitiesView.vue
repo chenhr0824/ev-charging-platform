@@ -5,7 +5,7 @@ import BaseDrawer from '../../components/BaseDrawer.vue'
 import PagerBar from '../../components/PagerBar.vue'
 import StateBlock from '../../components/StateBlock.vue'
 import {
-  createCouponActivity, getCouponActivities, issueCoupons, updateCouponActivityStatus
+  createCouponActivity, getCouponActivities, getCouponTargets, issueCoupons, updateCouponActivityStatus, getWelcomeActivity, setWelcomeActivity
 } from '../../api/membership.js'
 import { useResource } from '../../composables/useResource.js'
 import { pageData } from '../../utils/api.js'
@@ -17,6 +17,13 @@ import { showToast } from '../../composables/useToast.js'
 const page = ref(1)
 const pageSize = 10
 const status = ref('')
+const welcomeActivityId = ref(null)
+async function loadWelcome() { try { welcomeActivityId.value = (await getWelcomeActivity()).data.data?.activityId ?? null } catch { welcomeActivityId.value = null } }
+async function chooseWelcome(activity) {
+  if (!window.confirm(`将「${activity.activityName}」设为新会员实名通过后的新人券活动？`)) return
+  try { await setWelcomeActivity(String(activity.id)); welcomeActivityId.value = String(activity.id); showToast('新人券活动已设置') }
+  catch (caught) { showToast(`设置失败：${fieldError(caught)}`) }
+}
 const { data, loading, error, load } = useResource((params) => getCouponActivities(params).then(pageData))
 const activities = computed(() => data.value?.items ?? [])
 const total = computed(() => data.value?.total ?? 0)
@@ -189,42 +196,68 @@ async function submitStatus() {
 
 const issueOpen = ref(false)
 const issueTarget = ref(null)
-const issueInput = ref('')
+const targetKeyword = ref('')
+const targetPage = ref(1)
+const targetSize = 20
+const targetResults = ref({ items: [], total: 0 })
+const targetLoading = ref(false)
+const selectedTargets = ref(new Set())
 const issueError = ref('')
 const issuing = ref(false)
 
 function openIssue(activity) {
   if (activity.status !== 'ACTIVE') return
   issueTarget.value = activity
-  issueInput.value = ''
+  targetKeyword.value = ''
+  targetPage.value = 1
+  selectedTargets.value = new Set()
   issueError.value = ''
   issueOpen.value = true
+  loadTargets()
 }
 
-function parseUserIds(text) {
-  const tokens = String(text).split(/[\s,，;；]+/).filter(Boolean)
-  if (!tokens.length) return { error: '请输入至少一个会员 userId。' }
-  if (tokens.some((token) => !/^[1-9]\d{0,18}$/.test(token))) {
-    return { error: 'userId 须为字符串形式的正整数，用逗号或换行分隔。' }
-  }
-  const ids = [...new Set(tokens)]
-  if (ids.length > 100) return { error: '单次最多发放 100 人。' }
-  return { ids }
+async function loadTargets() {
+  if (!issueTarget.value) return
+  targetLoading.value = true
+  issueError.value = ''
+  try {
+    targetResults.value = pageData(await getCouponTargets(issueTarget.value.id, {
+      keyword: targetKeyword.value.trim(), page: targetPage.value, pageSize: targetSize
+    }))
+  } catch (caught) { issueError.value = fieldError(caught) }
+  finally { targetLoading.value = false }
+}
+
+function toggleTarget(id, checked) {
+  const next = new Set(selectedTargets.value)
+  if (checked && next.size >= 100) { issueError.value = '单次最多发放 100 人。'; return }
+  if (checked) next.add(String(id)); else next.delete(String(id))
+  selectedTargets.value = next
+  issueError.value = ''
+}
+
+function selectVisibleTargets() {
+  const next = new Set(selectedTargets.value)
+  const ids = targetResults.value.items.map(item => String(item.userId))
+  if (new Set([...next, ...ids]).size > 100) { issueError.value = '单次最多发放 100 人。'; return }
+  ids.forEach(id => next.add(id))
+  selectedTargets.value = next
 }
 
 async function submitIssue() {
   if (issuing.value || !issueTarget.value) return
   issueError.value = ''
-  const parsed = parseUserIds(issueInput.value)
-  if (parsed.error) {
-    issueError.value = parsed.error
+  const ids = [...selectedTargets.value]
+  if (!ids.length || ids.length > 100) {
+    issueError.value = '请选择 1–100 名会员。'
     return
   }
+  if (!window.confirm(`确认向选中的 ${ids.length} 名会员发放优惠券？`)) return
   issuing.value = true
   try {
-    const { data: response } = await issueCoupons(issueTarget.value.id, parsed.ids)
+    const { data: response } = await issueCoupons(issueTarget.value.id, ids)
     issueOpen.value = false
-    showToast(`已发放 ${response.data?.issuedCount ?? parsed.ids.length} 张优惠券（整批事务）`)
+    showToast(`已发放 ${response.data?.issuedCount ?? ids.length} 张优惠券（整批事务）`)
     loadPage()
   } catch (caught) {
     issueError.value = fieldError(caught)
@@ -233,7 +266,7 @@ async function submitIssue() {
   }
 }
 
-onMounted(loadPage)
+onMounted(() => { loadPage(); loadWelcome() })
 </script>
 
 <template>
@@ -273,6 +306,7 @@ onMounted(loadPage)
               <th class="num">门槛</th>
               <th>有效期</th>
               <th class="num">已发 / 总量</th>
+              <th class="num">核销 / 核销率</th>
               <th>状态</th>
               <th>操作</th>
             </tr>
@@ -286,7 +320,8 @@ onMounted(loadPage)
               <td class="num mono">¥{{ money(activity.faceValue) }}</td>
               <td class="num mono">¥{{ money(activity.thresholdAmount) }}</td>
               <td class="mono cell-sub">{{ date(activity.validFrom) }} ~ {{ date(activity.validTo) }}</td>
-              <td class="num mono">{{ activity.issuedCount }} / {{ activity.totalQuota }}</td>
+              <td class="num mono">{{ activity.actualIssuedCount }} / {{ activity.totalQuota }}<div v-if="!activity.countConsistent" class="form-error">计数器 {{ activity.issuedCount }} 与明细不一致</div></td>
+              <td class="num mono">{{ activity.redeemedCount }} / {{ activity.redemptionRatePct === null ? '—' : `${activity.redemptionRatePct}%` }}</td>
               <td>
                 <span class="badge" :class="activityStatuses[activity.status]?.tone ?? 'b-neutral'">
                   {{ activityStatuses[activity.status]?.label ?? activity.status }}
@@ -299,10 +334,11 @@ onMounted(loadPage)
                 </button>
                 <button class="link-btn" type="button" :disabled="activity.status === 'ENDED'"
                   @click="openStatus(activity)">启停</button>
+                <button class="link-btn" type="button" :disabled="activity.status !== 'ACTIVE'" @click="chooseWelcome(activity)">{{ String(welcomeActivityId) === String(activity.id) ? '新人券活动' : '设为新人券' }}</button>
               </td>
             </tr>
             <tr v-if="!activities.length" class="table-empty">
-              <td colspan="7">
+              <td colspan="8">
                 <StateBlock title="该状态下暂无活动" message="切换上方状态筛选，或创建新的优惠活动。" icon="activities"
                   action-label="创建活动" @action="openCreate" />
               </td>
@@ -423,12 +459,21 @@ onMounted(loadPage)
       <p class="form-hint" style="margin-top: 0">
         活动 <b>{{ issueTarget?.activityName }}</b> · 已发 {{ issueTarget?.issuedCount }} / {{ issueTarget?.totalQuota }}
       </p>
-      <div class="field">
-        <label for="issue-users">目标会员 userId（逗号或换行分隔，最多 100 人）</label>
-        <textarea id="issue-users" v-model="issueInput" class="control mono" rows="5" placeholder="如 1,2,3"
-          data-autofocus />
-      </div>
-      <p class="form-hint">发券会校验总量、时效与定向条件；任一目标不符则整批回滚。券规则按发放时快照冻结。</p>
+      <p class="form-hint">定向条件：等级 {{ issueTarget?.targetMemberLevel || '不限' }} · 车队 {{ issueTarget?.targetFleetId || '不限' }} · 会员 {{ issueTarget?.targetUserId || '不限' }} · 适用场站 {{ issueTarget?.applicableStationId || '不限' }}</p>
+      <form class="field" @submit.prevent="targetPage = 1; loadTargets()">
+        <label for="issue-search">检索会员编号或脱敏手机号</label>
+        <input id="issue-search" v-model="targetKeyword" class="control" placeholder="留空查看符合条件的会员" />
+        <button class="btn btn-sm" type="submit">查询</button>
+      </form>
+      <p>符合当前条件 {{ targetResults.total }} 人；已选择 {{ selectedTargets.size }} 人（最多 100 人）</p>
+      <button class="btn btn-sm" type="button" :disabled="targetLoading || !targetResults.items.length" @click="selectVisibleTargets">选择本页</button>
+      <div v-if="targetLoading">正在读取会员…</div>
+      <label v-for="target in targetResults.items" :key="target.userId" class="switch">
+        <input type="checkbox" :checked="selectedTargets.has(String(target.userId))" @change="toggleTarget(target.userId, $event.target.checked)" />
+        <span>会员 #{{ target.userId }} · {{ target.phoneMask || '无手机号' }} · {{ memberLevels[target.memberLevel]?.label ?? target.memberLevel }}</span>
+      </label>
+      <PagerBar :total="targetResults.total" :page="targetPage" :page-size="targetSize" @change="targetPage = $event; loadTargets()" />
+      <p class="form-hint">场站条件用于券的适用范围；发券时服务端会再次校验会员条件、总量与时效，任一不符整批回滚。</p>
       <p v-if="issueError" class="form-error" role="alert">{{ issueError }}</p>
     </div>
     <template #foot>

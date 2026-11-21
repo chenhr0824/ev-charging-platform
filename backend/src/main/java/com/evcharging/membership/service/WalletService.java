@@ -1,7 +1,7 @@
 package com.evcharging.membership.service;
 
 import com.evcharging.common.BusinessException;
-import com.evcharging.common.PageResult;
+import com.evcharging.membership.dto.PageResult;
 import com.evcharging.membership.dto.AccountTransactionView;
 import com.evcharging.membership.dto.WalletResult;
 import com.evcharging.membership.dto.WalletView;

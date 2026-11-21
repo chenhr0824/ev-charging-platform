@@ -1,7 +1,7 @@
 package com.evcharging.membership.service;
 
 import com.evcharging.common.BusinessException;
-import com.evcharging.common.PageResult;
+import com.evcharging.membership.dto.PageResult;
 import com.evcharging.membership.dto.CurrentActor;
 import com.evcharging.membership.dto.FleetUsage;
 import com.evcharging.membership.dto.FleetView;
@@ -131,7 +131,7 @@ public class FleetService {
         return new StartEligibility(member.id(), vehicleId, member.fleetId(), periodStart, reserved);
     }
 
-    private FleetRow scopedFleet(CurrentActor actor, Long fleetId, boolean lock) {
+    FleetRow scopedFleet(CurrentActor actor, Long fleetId, boolean lock) {
         identity.requirePermission(actor, "fleet:manage", null);
         boolean platform = actor.roles().contains("ADMIN") && actor.allOperators();
         if (!platform && (!actor.roles().contains("FLEET") || !Objects.equals(fleetId, actor.fleetId())

@@ -1,7 +1,7 @@
 package com.evcharging.membership.service;
 
 import com.evcharging.common.BusinessException;
-import com.evcharging.common.PageResult;
+import com.evcharging.membership.dto.PageResult;
 import com.evcharging.common.SensitiveFields;
 import com.evcharging.membership.dto.CurrentActor;
 import com.evcharging.membership.dto.MemberProfile;
@@ -16,6 +16,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -57,8 +58,9 @@ public class ProfileVehicleService {
                 sensitive.requireKeys();
                 cipher = sensitive.encrypt(normalized);
                 hash = sensitive.hmac(normalized);
-                mask = normalized.substring(0, Math.min(3, normalized.length() - 4)) + "****"
-                        + normalized.substring(normalized.length() - 4);
+                int head = normalized.length() <= 8 ? 2 : 3;
+                int tail = normalized.length() <= 8 ? 2 : 4;
+                mask = normalized.substring(0, head) + "****" + normalized.substring(normalized.length() - tail);
             }
             try {
                 mapper.updatePhone(actor.accountId(), cipher, mask, hash);
@@ -82,6 +84,12 @@ public class ProfileVehicleService {
     public VehicleView bind(CurrentActor actor, String plateNo, String model, BigDecimal batteryCapacityKwh,
                             BigDecimal maxChargePowerKw, boolean fastChargeSupported) {
         lockOwner(actor);
+        return bindForMember(actor.memberUserId(), plateNo, model, batteryCapacityKwh, maxChargePowerKw, fastChargeSupported);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public VehicleView bindForMember(Long userId, String plateNo, String model, BigDecimal batteryCapacityKwh,
+                                     BigDecimal maxChargePowerKw, boolean fastChargeSupported) {
         var plate = plateNo == null ? "" : plateNo.trim().toUpperCase(Locale.ROOT);
         if (!plate.matches("[\\p{IsHan}A-Z0-9·-]{2,20}")) {
             throw BusinessException.invalid("plateNo 格式无效");
@@ -112,7 +120,7 @@ public class ProfileVehicleService {
             if (previousEnd != null && previousEnd.isAfter(now)) {
                 throw BusinessException.conflict("STATE_CONFLICT", "车辆历史绑定时间晚于当前时间");
             }
-            var binding = new ProfileVehicleMapper.NewBinding(vehicle.id(), actor.memberUserId(), now);
+            var binding = new ProfileVehicleMapper.NewBinding(vehicle.id(), userId, now);
             mapper.insertBinding(binding);
             return vehicle(vehicle, binding.getId(), now);
         } catch (DuplicateKeyException failure) {
@@ -123,15 +131,20 @@ public class ProfileVehicleService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public VehicleUnboundView unbind(CurrentActor actor, Long bindingId) {
         lockOwner(actor);
+        return unbindForMember(actor.memberUserId(), bindingId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public VehicleUnboundView unbindForMember(Long userId, Long bindingId) {
         if (bindingId == null || bindingId <= 0) {
             throw BusinessException.invalid("bindingId 必须为正数");
         }
-        var binding = mapper.ownedBinding(actor.memberUserId(), bindingId, false);
+        var binding = mapper.ownedBinding(userId, bindingId, false);
         if (binding == null) {
             throw BusinessException.notFound("车辆绑定不存在");
         }
         mapper.lockVehicle(binding.vehicleId());
-        binding = mapper.ownedBinding(actor.memberUserId(), bindingId, true);
+        binding = mapper.ownedBinding(userId, bindingId, true);
         if (binding == null || !"ACTIVE".equals(binding.status())) {
             throw BusinessException.conflict("STATE_CONFLICT", "车辆绑定已结束");
         }
@@ -142,10 +155,34 @@ public class ProfileVehicleService {
         if (!at.isAfter(binding.boundAt())) {
             at = binding.boundAt().plusNanos(1_000_000);
         }
-        if (mapper.endBinding(bindingId, actor.memberUserId(), at) != 1) {
+        if (mapper.endBinding(bindingId, userId, at) != 1) {
             throw BusinessException.conflict("STATE_CONFLICT", "车辆绑定状态已变化");
         }
         return new VehicleUnboundView(bindingId, "ENDED", at.toInstant(ZoneOffset.UTC));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
+    public PageResult<VehicleView> vehiclesForMember(Long userId, Long accountId, int page, int pageSize, long offset) {
+        var rows = mapper.findVehicles(userId, accountId, pageSize, offset);
+        return new PageResult<>(rows.stream().map(ProfileVehicleService::vehicle).toList(),
+                mapper.countVehicles(userId, accountId), page, pageSize);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public VehicleView transferForMembers(Long sourceUserId, Long targetUserId, Long bindingId) {
+        var binding = mapper.ownedBinding(sourceUserId, bindingId, false);
+        if (binding == null) throw BusinessException.notFound("车辆绑定不存在");
+        var vehicle = mapper.lockVehicle(binding.vehicleId());
+        binding = mapper.ownedBinding(sourceUserId, bindingId, true);
+        if (vehicle == null || !"ACTIVE".equals(vehicle.status()) || binding == null || !"ACTIVE".equals(binding.status()))
+            throw BusinessException.conflict("STATE_CONFLICT", "车辆或绑定状态已变化");
+        if (mapper.hasActiveOrder(vehicle.id())) throw BusinessException.conflict("STATE_CONFLICT", "车辆存在活动订单");
+        var at = now();
+        if (!at.isAfter(binding.boundAt())) at = binding.boundAt().plusNanos(1_000_000);
+        if (mapper.endBinding(bindingId, sourceUserId, at) != 1) throw BusinessException.conflict("STATE_CONFLICT", "车辆绑定状态已变化");
+        var next = new ProfileVehicleMapper.NewBinding(vehicle.id(), targetUserId, at);
+        mapper.insertBinding(next);
+        return vehicle(vehicle, next.getId(), at);
     }
 
     private void lockOwner(CurrentActor actor) {

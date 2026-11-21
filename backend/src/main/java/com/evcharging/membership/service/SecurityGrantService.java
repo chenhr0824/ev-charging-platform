@@ -1,7 +1,7 @@
 package com.evcharging.membership.service;
 
 import com.evcharging.common.BusinessException;
-import com.evcharging.common.PageResult;
+import com.evcharging.membership.dto.PageResult;
 import com.evcharging.membership.dto.CurrentActor;
 import com.evcharging.membership.dto.SecurityGrantViews;
 import com.evcharging.membership.mapper.SecurityGrantMapper;
@@ -38,8 +38,28 @@ public class SecurityGrantService {
         return new PageResult<>(mapper.permissions(offset, size), mapper.permissionCount(), page, size);
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<SecurityGrantViews.Account> accounts(CurrentActor actor, int page, int size, long offset) {
+        requireManager(actor);
+        return new PageResult<>(mapper.accounts(offset, size), mapper.accountCount(), page, size);
+    }
+
+    @Transactional(readOnly = true)
+    public SecurityGrantViews.AccountRoles accountRoles(CurrentActor actor, Long accountId) {
+        requireManager(actor);
+        if (accountId == null || accountId <= 0 || mapper.accountExists(accountId) == 0) throw BusinessException.notFound("账号不存在");
+        return new SecurityGrantViews.AccountRoles(accountId, mapper.roleIds(accountId));
+    }
+
+    @Transactional(readOnly = true)
+    public SecurityGrantViews.RolePermissions rolePermissions(CurrentActor actor, Long roleId) {
+        requireManager(actor);
+        if (roleId == null || roleId <= 0 || mapper.roleExists(roleId) == 0) throw BusinessException.notFound("角色不存在");
+        return new SecurityGrantViews.RolePermissions(roleId, mapper.permissionIds(roleId));
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public SecurityGrantViews.AccountRoles setAccountRoles(CurrentActor actor, Long accountId, List<Long> roleIds) {
+    public SecurityGrantViews.AccountRoles setAccountRoles(CurrentActor actor, Long accountId, List<Long> roleIds, List<Long> expected) {
         var desired = sortedIds(roleIds);
         lockAndRecheck(actor);
         var existingRoles = mapper.lockRoles().stream().map(SecurityGrantMapper.RoleRow::id).collect(Collectors.toSet());
@@ -53,6 +73,7 @@ public class SecurityGrantService {
             throw BusinessException.notFound("账号不存在");
         }
         var current = new TreeSet<>(mapper.roleIds(accountId));
+        if (expected != null && !current.equals(sortedIds(expected))) throw BusinessException.conflict("VERSION_CONFLICT", "账号角色已变化，请刷新后重试");
         var removed = difference(current, desired);
         var added = difference(desired, current);
         if (!removed.isEmpty()) mapper.removeAccountRoles(accountId, removed);
@@ -61,7 +82,7 @@ public class SecurityGrantService {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public SecurityGrantViews.RolePermissions setRolePermissions(CurrentActor actor, Long roleId, List<Long> permissionIds) {
+    public SecurityGrantViews.RolePermissions setRolePermissions(CurrentActor actor, Long roleId, List<Long> permissionIds, List<Long> expected) {
         var desired = sortedIds(permissionIds);
         lockAndRecheck(actor);
         var roles = mapper.lockRoles();
@@ -75,6 +96,7 @@ public class SecurityGrantService {
             throw BusinessException.notFound("权限不存在");
         }
         var current = new TreeSet<>(mapper.permissionIds(roleId));
+        if (expected != null && !current.equals(sortedIds(expected))) throw BusinessException.conflict("VERSION_CONFLICT", "角色权限已变化，请刷新后重试");
         var removed = difference(current, desired);
         var added = difference(desired, current);
         if (!removed.isEmpty()) mapper.removeRolePermissions(roleId, removed);

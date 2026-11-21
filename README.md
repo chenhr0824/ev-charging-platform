@@ -86,7 +86,7 @@
 
 在仓库根目录打开两个终端。运行 `java -version`、`mvn -v`、`node -v`，确认 Maven 使用 JDK 17、Node 为 24。骨架固定 Spring Boot 3.5.16、MyBatis Starter 3.0.5；前端用 `package-lock.json` 锁定版本。
 
-1. **初始化本地数据库。** 启动本机 MySQL 8.4，用有建库权限的账号登录。在仓库根目录运行 `mysql -u root -p`，进入 MySQL 提示符后执行 `SOURCE database/init.sql`。脚本已整合 A–E 的 42 张表、跨模块外键和快照保护触发器，首次在空库执行，不是可反复运行的增量迁移脚本。随后按 [统一测试数据说明](docs/shared/统一测试数据说明.md) 导入 `database/seed/unified.sql` 并执行 `database/seed/verify_unified.sql`。为应用准备一个能访问该库的本地账号。
+1. **初始化本地数据库。** 启动本机 MySQL 8.4，用有建库权限的账号登录。在仓库根目录运行 `mysql -u root -p`，进入 MySQL 提示符后执行 `SOURCE database/init.sql`。脚本已整合 A–E 的业务表、D 扩展表、跨模块外键和快照保护触发器，首次在空库执行，不是可反复运行的增量迁移脚本。随后按 [统一测试数据说明](docs/shared/统一测试数据说明.md) 导入 `database/seed/unified.sql` 并执行 `database/seed/verify_unified.sql`。为应用准备一个能访问该库的本地账号。
 2. **启动后端。** 在第一个 CMD 设置本机连接信息，替换示例中的用户名和密码后再执行。环境变量仅在当前窗口生效。
 
    ```cmd
@@ -116,7 +116,9 @@
 
 ### D 会员后端与联调
 
-会员资料、车辆绑定、钱包流水、车队额度、优惠活动及授权管理的 HTTP 接口见[业务接口规范第 6 节](docs/shared/业务接口规范.md)。`frontend/src/api/membership.js` 只提供请求封装；这些业务接口的页面仍需由团队按前端设计安排接入。
+会员注册、实名、车辆、钱包、车队、优惠及授权管理的 HTTP 接口见[业务接口规范第 6 节](docs/shared/业务接口规范.md)。
+
+全新数据库通过 `database/init.sql` 安装 D 的实名、车队生命周期表和活动统计视图。已有数据库先确认当前连接指向目标库，再分别运行 `SOURCE database/migrations/20261121_membership_lifecycle.sql` 和 `SOURCE database/migrations/20261121_membership_reporting.sql`；迁移不会自动修改已有会员或发券。演示新会员流程前，管理员需创建并启用适合普通会员的优惠活动，然后在活动页设为新人券活动。审核通过与新人券发放同一事务；本地实名审核仅供演示，不是第三方身份核验。
 
 - 资料和车牌写入使用 AES-GCM 加密及 HMAC-SHA-256 检索。运行进程需从环境变量 `EV_PII_ENCRYPTION_KEY`、`EV_PII_HMAC_KEY` 读取各自的 Base64 编码 32 字节密钥；未配置时相关敏感字段写入不可用。不要把密钥写入配置文件或日志。使用统一样例时必须与该样例的密钥和规范化方式一致，否则既有密文无法解密、车牌去重也无法正确匹配；换钥需先设计迁移。
 - 充值为模拟入账，默认关闭；`demo` profile 显式启用，仅用于隔离演示库，不涉及真实收款。`MemberFacade` 的开充额度、用券和余额扣退必须加入调用方的 `READ_COMMITTED` 事务；B 需按共享规范持有前序资源锁、校验交易事实并负责金额上限，任何一步失败整笔回滚。

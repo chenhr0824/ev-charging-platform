@@ -20,5 +20,7 @@ export default [
   { path: '/fleets/:fleetId', name: 'fleet', component: FleetView, meta: { permission: 'fleet:manage', title: '车队管理', group: '车队管理', module: '会员运营', icon: 'fleet' } },
   { path: '/admin/coupon-activities', name: 'activities', component: ActivitiesView, meta: { permission: 'membership:manage', title: '优惠活动管理', navLabel: '优惠活动', group: '平台管理', module: '会员运营', icon: 'activities', navOrder: 1 } },
   { path: '/admin/roles', name: 'roles', component: RolesView, meta: { permission: 'security:manage', title: '授权管理', group: '平台管理', module: '会员运营', icon: 'roles', navOrder: 2 } },
+  { path: '/admin/verifications', name: 'verifications', component: () => import('../../views/membership/VerificationsView.vue'), meta: { permission: 'membership:manage', title: '实名审核', group: '平台管理', module: '会员运营', icon: 'profile', navOrder: 3 } },
+  { path: '/workspace', name: 'business-home', component: () => import('../../views/membership/WorkspaceView.vue'), meta: { title: '业务工作台' } },
   { path: '/forbidden', name: 'forbidden', component: ForbiddenView, meta: { title: '访问受限' } }
 ]

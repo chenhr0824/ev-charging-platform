@@ -1,155 +1,99 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AppIcon from '../../components/AppIcon.vue'
 import BaseDrawer from '../../components/BaseDrawer.vue'
+import PagerBar from '../../components/PagerBar.vue'
 import StateBlock from '../../components/StateBlock.vue'
-import { getPermissions, getRoles, updateAccountRoles, updateRolePermissions } from '../../api/membership.js'
+import { getAccounts, getAccountRoles, getPermissions, getRolePermissions, getRoles, updateAccountRoles, updateRolePermissions } from '../../api/membership.js'
 import { useResource } from '../../composables/useResource.js'
-import { pageData } from '../../utils/api.js'
+import { pageData, payload } from '../../utils/api.js'
 import { errorMessage, errorTitle } from '../../utils/apiError.js'
-import { commonStatuses, demoAccounts, demoGrants, roleMeta } from '../../utils/labels.js'
+import { commonStatuses, permissionLabel } from '../../utils/labels.js'
 import { showToast } from '../../composables/useToast.js'
 
-const { data, loading, error, load } = useResource(() => Promise.all([
-  getRoles({ page: 1, pageSize: 100 }),
-  getPermissions({ page: 1, pageSize: 100 })
-]).then(([roleResponse, permissionResponse]) => {
-  const rolePage = pageData(roleResponse)
-  const permissionPage = pageData(permissionResponse)
-  return {
-    roles: rolePage.items,
-    permissions: permissionPage.items,
-    roleTotal: rolePage.total,
-    permissionTotal: permissionPage.total
-  }
-}))
-
-const roleOrder = ['OWNER', 'FLEET', 'OPS', 'FINANCE_PLATFORM', 'FINANCE_OPERATOR', 'ADMIN']
-const businessRoles = computed(() => {
-  const roles = data.value?.roles ?? []
-  const filtered = roles.filter((role) => roleMeta[role.roleCode])
-  const list = filtered.length ? filtered : roles
-  return [...list].sort((left, right) => {
-    const leftIndex = roleOrder.indexOf(left.roleCode)
-    const rightIndex = roleOrder.indexOf(right.roleCode)
-    return (leftIndex === -1 ? 99 : leftIndex) - (rightIndex === -1 ? 99 : rightIndex)
-  })
+const accountPage = ref(1)
+const accountPageSize = 20
+async function readAll(fetcher) {
+  const first = pageData(await fetcher({ page: 1, pageSize: 100 }))
+  const pages = Math.ceil(first.total / 100)
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => fetcher({ page: i + 2, pageSize: 100 }).then(pageData)))
+  return [first, ...rest].flatMap(page => page.items)
+}
+const { data, loading, error, load } = useResource(async (page) => {
+  const [roles, permissions, accounts] = await Promise.all([readAll(getRoles), readAll(getPermissions), getAccounts({ page, pageSize: accountPageSize }).then(pageData)])
+  const [roleResults, accountResults] = await Promise.all([
+    Promise.all(roles.map(role => getRolePermissions(role.id).then(payload))),
+    Promise.all(accounts.items.map(account => getAccountRoles(account.id).then(payload)))
+  ])
+  return { roles, permissions, accounts, grants: Object.fromEntries(roleResults.map(item => [String(item.roleId), item.permissionIds])), accountRoles: Object.fromEntries(accountResults.map(item => [String(item.accountId), item.roleIds])) }
 })
-const permissions = computed(() => [...(data.value?.permissions ?? [])].sort((left, right) =>
-  (left.sortOrder - right.sortOrder) || left.permissionCode.localeCompare(right.permissionCode)))
-const roleById = computed(() => new Map((data.value?.roles ?? []).map((role) => [String(role.id), role])))
-const truncated = computed(() => (data.value?.roleTotal ?? 0) > (data.value?.roles?.length ?? 0)
-  || (data.value?.permissionTotal ?? 0) > (data.value?.permissions?.length ?? 0))
-
-const grants = ref({})
-const accountRoles = ref({})
-let initialized = false
-
-onMounted(load)
-
-watch(data, (value) => {
-  if (!value || initialized) return
-  initialized = true
-  const knownCodes = new Set(value.permissions.map((permission) => permission.permissionCode))
-  const nextGrants = {}
-  value.roles.forEach((role) => {
-    nextGrants[role.roleCode] = new Set((demoGrants[role.roleCode] ?? []).filter((code) => knownCodes.has(code)))
-  })
-  grants.value = nextGrants
-  const nextAccounts = {}
-  demoAccounts.forEach((account) => {
-    const role = value.roles.find((item) => item.roleCode === account.role)
-    nextAccounts[account.accountId] = role ? [role.id] : []
-  })
-  accountRoles.value = nextAccounts
-}, { immediate: true })
-
+function loadPage() { return load(accountPage.value) }
+function changeAccountPage(page) { accountPage.value = page; loadPage() }
+onMounted(loadPage)
+const businessRoles = computed(() => data.value?.roles ?? [])
+const permissions = computed(() => [...(data.value?.permissions ?? [])].sort((a, b) => (a.sortOrder - b.sortOrder) || a.permissionCode.localeCompare(b.permissionCode)))
+const roleById = computed(() => new Map(businessRoles.value.map(role => [String(role.id), role])))
+const accounts = computed(() => data.value?.accounts?.items ?? [])
 const savingRoles = ref(new Set())
 const savingCell = ref('')
-
-function cellKey(role, permission) {
-  return `${role.id}:${permission.id}`
-}
-
-function isOn(role, permission) {
-  return grants.value[role.roleCode]?.has(permission.permissionCode) ?? false
-}
-
+const grants = computed(() => data.value?.grants ?? {})
+const accountRoles = computed(() => data.value?.accountRoles ?? {})
+function cellKey(role, permission) { return `${role.id}:${permission.id}` }
+function isOn(role, permission) { return (grants.value[String(role.id)] ?? []).map(String).includes(String(permission.id)) }
 async function toggle(role, permission) {
   if (savingRoles.value.has(role.id)) return
-  const before = new Set(grants.value[role.roleCode] ?? [])
-  const next = new Set(before)
-  const turningOn = !next.has(permission.permissionCode)
-  if (turningOn) next.add(permission.permissionCode)
-  else next.delete(permission.permissionCode)
-  grants.value = { ...grants.value, [role.roleCode]: next }
-  const key = cellKey(role, permission)
-  savingCell.value = key
+  const before = (grants.value[String(role.id)] ?? []).map(String)
+  const turningOn = !before.includes(String(permission.id))
+  const next = turningOn ? [...before, String(permission.id)] : before.filter(id => id !== String(permission.id))
+  if (!window.confirm(`确认${turningOn ? '授予' : '撤销'}「${role.roleName}」的「${permissionLabel(permission.permissionCode)}」权限？`)) return
+  savingCell.value = cellKey(role, permission)
   savingRoles.value = new Set(savingRoles.value).add(role.id)
   try {
-    const ids = permissions.value
-      .filter((item) => next.has(item.permissionCode))
-      .map((item) => item.id)
-    await updateRolePermissions(role.id, ids)
-    showToast(`已${turningOn ? '授予' : '撤销'}「${role.roleName}」${permission.permissionCode}`)
+    const saved = payload(await updateRolePermissions(role.id, next, before))
+    data.value.grants[String(role.id)] = saved.permissionIds
+    showToast('权限已更新')
   } catch (caught) {
-    grants.value = { ...grants.value, [role.roleCode]: before }
     showToast(`授权更新失败：${errorMessage(caught)}`)
+    await loadPage()
   } finally {
     savingCell.value = ''
-    const pending = new Set(savingRoles.value)
-    pending.delete(role.id)
-    savingRoles.value = pending
+    const pending = new Set(savingRoles.value); pending.delete(role.id); savingRoles.value = pending
   }
 }
-
-function rolesOf(account) {
-  return (accountRoles.value[account.accountId] ?? [])
-    .map((roleId) => roleById.value.get(String(roleId)))
-    .filter(Boolean)
-}
-
+function rolesOf(account) { return (accountRoles.value[String(account.id)] ?? []).map(id => roleById.value.get(String(id))).filter(Boolean) }
 const assignOpen = ref(false)
 const assignTarget = ref(null)
 const assignSelection = ref(new Set())
 const assignError = ref('')
 const savingAssign = ref(false)
-
 function openAssign(account) {
   assignTarget.value = account
-  assignSelection.value = new Set(accountRoles.value[account.accountId] ?? [])
-  assignError.value = ''
-  assignOpen.value = true
+  assignSelection.value = new Set((accountRoles.value[String(account.id)] ?? []).map(String))
+  assignError.value = ''; assignOpen.value = true
 }
-
 function toggleAssign(roleId, checked) {
   const next = new Set(assignSelection.value)
-  if (checked) next.add(roleId)
-  else next.delete(roleId)
+  if (checked) next.add(String(roleId)); else next.delete(String(roleId))
   assignSelection.value = next
 }
-
 async function saveAssign() {
   if (savingAssign.value || !assignTarget.value) return
-  assignError.value = ''
-  if (!assignSelection.value.size) {
-    assignError.value = '至少保留一个角色，避免账号失去全部业务权限。'
-    return
-  }
-  savingAssign.value = true
+  const before = (accountRoles.value[String(assignTarget.value.id)] ?? []).map(String)
+  const next = [...assignSelection.value]
+  const label = id => roleById.value.get(id)?.roleName ?? `#${id}`
+  const added = next.filter(id => !before.includes(id)).map(label)
+  const removed = before.filter(id => !next.includes(id)).map(label)
+  if (!added.length && !removed.length) { assignOpen.value = false; return }
+  if (!window.confirm(`新增：${added.join('、') || '无'}\n移除：${removed.join('、') || '无'}\n确认保存？`)) return
+  savingAssign.value = true; assignError.value = ''
   try {
-    await updateAccountRoles(assignTarget.value.accountId, [...assignSelection.value])
-    accountRoles.value = {
-      ...accountRoles.value,
-      [assignTarget.value.accountId]: [...assignSelection.value]
-    }
-    assignOpen.value = false
-    showToast('账号角色已更新，既有会话的后续请求按最新权限校验')
+    const saved = payload(await updateAccountRoles(assignTarget.value.id, next, before))
+    data.value.accountRoles[String(assignTarget.value.id)] = saved.roleIds
+    assignOpen.value = false; showToast('账号角色已更新')
   } catch (caught) {
     assignError.value = errorMessage(caught)
-  } finally {
-    savingAssign.value = false
-  }
+    if (caught.response?.data?.code === 'VERSION_CONFLICT') { assignOpen.value = false; await loadPage() }
+  } finally { savingAssign.value = false }
 }
 </script>
 
@@ -170,13 +114,13 @@ async function saveAssign() {
     </div>
   </div>
   <div v-else-if="error" class="panel">
-    <StateBlock kind="error" :title="errorTitle(error)" :message="errorMessage(error)" action-label="重试" @action="load" />
+    <StateBlock kind="error" :title="errorTitle(error)" :message="errorMessage(error)" action-label="重试" @action="loadPage" />
   </div>
   <div v-else class="grid">
     <div class="panel s5">
       <div class="panel-head">
         <span class="panel-title">业务角色</span>
-        <span class="panel-hint">sys_role{{ truncated ? ' · 仅前 100 项' : '' }}</span>
+        <span class="panel-hint">角色目录</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -204,17 +148,14 @@ async function saveAssign() {
         <span class="panel-title">角色 × 权限矩阵</span>
         <span class="panel-hint">勾选即授权（写入服务端）</span>
       </div>
-      <div class="notice warn" style="margin-bottom: 14px">
-        <AppIcon name="alert" :size="16" />
-        <span>契约未提供“角色已有权限”读取接口；矩阵初值按演示授权脚本 <b class="mono">membership_rbac.sql</b> 载入，保存后以服务端为准。保存某角色时会提交该角色的完整权限集合。</span>
-      </div>
+      <div class="notice" style="margin-bottom: 14px"><AppIcon name="info" :size="16" /><span>当前授权从服务端读取；保存前核对变化。其他账号同时修改时，请刷新后重试。</span></div>
       <div class="matrix">
         <table>
           <thead>
             <tr>
               <th>角色</th>
               <th v-for="permission in permissions" :key="permission.id" class="perm-head"
-                :title="`${permission.permissionName} · ${permission.permissionCode}`">{{ permission.permissionCode }}</th>
+                :title="`${permission.permissionName} · ${permission.permissionCode}`">{{ permissionLabel(permission.permissionCode) }}</th>
             </tr>
           </thead>
           <tbody>
@@ -246,21 +187,21 @@ async function saveAssign() {
     <div class="panel s12">
       <div class="panel-head">
         <span class="panel-title">账号授权</span>
-        <span class="panel-hint">演示账号目录 · 变更写入服务端</span>
+        <span class="panel-hint">账号目录 · 变更写入服务端</span>
       </div>
       <p class="mini-note" style="margin-bottom: 12px">
-        账号类型仅 OWNER / FLEET / STAFF；目录取自演示种子，当前契约未提供账号列表查询接口。
+        账号与已分配角色均从服务端读取。
       </p>
       <div class="table-wrap account-list">
         <table>
           <thead><tr><th>账号</th><th>类型</th><th>已分配角色</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>
-            <tr v-for="account in demoAccounts" :key="account.accountId">
+            <tr v-for="account in accounts" :key="account.id">
               <td class="mono">
-                <b>{{ account.label }}</b>
-                <div class="cell-sub">accountId {{ account.accountId }} · {{ account.kind }}</div>
+                <b>{{ account.username }}</b>
+                <div class="cell-sub">accountId {{ account.id }} · {{ account.accountType }}</div>
               </td>
-              <td><span class="badge" :class="account.type === 'FLEET' ? 'b-info' : account.type === 'OWNER' ? 'b-ok' : 'b-neutral'">{{ account.type }}</span></td>
+              <td><span class="badge" :class="account.accountType === 'FLEET' ? 'b-info' : account.accountType === 'OWNER' ? 'b-ok' : 'b-neutral'">{{ account.accountType }}</span></td>
               <td>
                 <div class="account-roles">
                   <span v-for="role in rolesOf(account)" :key="role.id" class="badge b-ok">{{ role.roleName }}</span>
@@ -277,16 +218,17 @@ async function saveAssign() {
           </tbody>
         </table>
       </div>
+      <PagerBar :total="data?.accounts?.total ?? 0" :page="accountPage" :page-size="accountPageSize" @change="changeAccountPage" />
     </div>
   </div>
 
   <BaseDrawer :open="assignOpen" title="分配角色" @close="assignOpen = false">
     <div class="form-grid">
       <p class="form-hint" style="margin-top: 0">
-        账号 <b class="mono">{{ assignTarget?.label }}</b> · {{ assignTarget?.kind }} · accountId {{ assignTarget?.accountId }}
+        账号 <b class="mono">{{ assignTarget?.username }}</b> · {{ assignTarget?.accountType }} · accountId {{ assignTarget?.id }}
       </p>
       <label v-for="role in businessRoles" :key="role.id" class="switch">
-        <input type="checkbox" :checked="assignSelection.has(role.id)"
+        <input type="checkbox" :checked="assignSelection.has(String(role.id))"
           @change="toggleAssign(role.id, $event.target.checked)" />
         <span class="track" />
         <span style="font-size: 13px; font-weight: 600">

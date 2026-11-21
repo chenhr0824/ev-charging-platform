@@ -24,6 +24,12 @@ public interface CouponMapper {
 
     ActivityRow activity(@Param("activityId") Long activityId, @Param("lock") boolean lock);
 
+    List<ActivityStats> activityStats(@Param("ids") List<Long> ids);
+
+    long targetCount(@Param("activity") ActivityRow activity, @Param("keyword") String keyword);
+    List<TargetRow> targets(@Param("activity") ActivityRow activity, @Param("keyword") String keyword,
+                            @Param("offset") long offset, @Param("pageSize") int pageSize);
+
     MemberRow lockMember(@Param("userId") Long userId);
 
     OrderRow order(@Param("orderId") Long orderId);
@@ -57,6 +63,12 @@ public interface CouponMapper {
                        Long targetUserId, String targetRule, LocalDateTime validFrom, LocalDateTime validTo,
                        int totalQuota, int issuedCount, String redeemRule, String status, Long createdBy,
                        LocalDateTime createdAt, LocalDateTime updatedAt) {
+    }
+
+    record ActivityStats(Long activityId, long actualIssuedCount, long redeemedCount, BigDecimal redemptionRatePct) {
+    }
+
+    record TargetRow(Long userId, String phoneMask, String memberLevel, Long fleetId) {
     }
 
     record IssueRow(Long id, Long activityId, Long userId, String couponCode, BigDecimal faceValueSnapshot,

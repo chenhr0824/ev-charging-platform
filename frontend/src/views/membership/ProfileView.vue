@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import AppIcon from '../../components/AppIcon.vue'
 import StateBlock from '../../components/StateBlock.vue'
-import { getProfile, updateProfile } from '../../api/membership.js'
+import { getProfile, updateProfile, submitVerification, getFleetInvitations, respondFleetInvitation } from '../../api/membership.js'
 import { useResource } from '../../composables/useResource.js'
 import { payload } from '../../utils/api.js'
 import { errorMessage, errorTitle, fieldError } from '../../utils/apiError.js'
@@ -14,6 +14,28 @@ const { data: profile, loading, error, load } = useResource(() => getProfile().t
 const phone = ref('')
 const saving = ref(false)
 const formError = ref('')
+const legalName = ref('')
+const documentNumber = ref('')
+const verificationError = ref('')
+const submittingVerification = ref(false)
+const invitations = ref([])
+const invitationError = ref('')
+async function loadInvitations() { try { invitations.value = payload(await getFleetInvitations()) ?? [] } catch (e) { invitationError.value = errorMessage(e) } }
+async function respondInvitation(item, decision) {
+  if (!window.confirm(`确认${decision === 'ACCEPTED' ? '加入' : '拒绝'}「${item.fleetName}」？`)) return
+  try { await respondFleetInvitation(item.id, decision); await Promise.all([load(), loadInvitations()]); showToast('邀请已处理') }
+  catch (e) { invitationError.value = errorMessage(e) }
+}
+
+async function verify() {
+  if (submittingVerification.value) return
+  submittingVerification.value = true; verificationError.value = ''
+  try {
+    await submitVerification({ name: legalName.value, documentNumber: documentNumber.value })
+    legalName.value = ''; documentNumber.value = ''; await load(); showToast('实名申请已提交，等待审核')
+  } catch (caught) { verificationError.value = fieldError(caught) }
+  finally { submittingVerification.value = false }
+}
 
 const level = computed(() => memberLevels[profile.value?.memberLevel] ?? { label: profile.value?.memberLevel ?? '—', tone: 'b-neutral' })
 const realName = computed(() => realNameStatuses[profile.value?.realNameStatus] ?? { label: profile.value?.realNameStatus ?? '—', tone: 'b-neutral' })
@@ -44,7 +66,7 @@ async function save() {
   }
 }
 
-onMounted(load)
+onMounted(() => { load(); loadInvitations() })
 </script>
 
 <template>
@@ -111,6 +133,26 @@ onMounted(load)
           <AppIcon name="check" :size="16" />{{ saving ? '保存中…' : '保存修改' }}
         </button>
       </form>
+    </div>
+    <div v-if="['UNVERIFIED', 'REJECTED'].includes(profile?.realNameStatus)" class="panel s7">
+      <div class="panel-head"><span class="panel-title">提交实名认证</span></div>
+      <form class="form-grid" @submit.prevent="verify">
+        <div class="field"><label for="real-name">姓名</label><input id="real-name" v-model="legalName" class="control" maxlength="50" autocomplete="name" required /></div>
+        <div class="field"><label for="document-number">证件号码</label><input id="document-number" v-model="documentNumber" class="control" maxlength="32" autocomplete="off" required /></div>
+        <p class="form-hint">提交后由管理员审核；本演示不接入真实身份核验服务。</p>
+        <p v-if="verificationError" class="form-error" role="alert">{{ verificationError }}</p>
+        <button class="btn btn-primary" type="submit" :disabled="submittingVerification">提交审核</button>
+      </form>
+    </div>
+    <div class="panel s7">
+      <div class="panel-head"><span class="panel-title">车队邀请</span></div>
+      <p v-if="invitationError" class="form-error" role="alert">{{ invitationError }}</p>
+      <p v-if="!invitations.length" class="form-hint">暂无待处理邀请。</p>
+      <div v-for="item in invitations" :key="item.id" class="row">
+        <span>{{ item.fleetName }} 邀请您加入车队</span>
+        <button class="btn btn-sm" @click="respondInvitation(item, 'ACCEPTED')">接受</button>
+        <button class="btn btn-sm" @click="respondInvitation(item, 'DECLINED')">拒绝</button>
+      </div>
     </div>
   </div>
 </template>

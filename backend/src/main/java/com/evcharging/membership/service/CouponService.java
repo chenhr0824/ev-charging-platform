@@ -1,11 +1,12 @@
 package com.evcharging.membership.service;
 
 import com.evcharging.common.BusinessException;
-import com.evcharging.common.PageResult;
+import com.evcharging.membership.dto.PageResult;
 import com.evcharging.membership.dto.Coupon;
 import com.evcharging.membership.dto.CouponActivity;
 import com.evcharging.membership.dto.CouponIssueBatch;
 import com.evcharging.membership.dto.CouponResult;
+import com.evcharging.membership.dto.CouponTarget;
 import com.evcharging.membership.dto.CurrentActor;
 import com.evcharging.membership.mapper.CouponMapper;
 import com.evcharging.membership.mapper.CouponMapper.ActivityRow;
@@ -84,8 +85,24 @@ public class CouponService {
         if (status != null && !ACTIVITY_STATUSES.contains(status)) {
             throw BusinessException.invalid("status 无效");
         }
-        var items = mapper.pageActivities(status, offset, pageSize).stream().map(CouponService::view).toList();
+        var rows = mapper.pageActivities(status, offset, pageSize);
+        var stats = rows.isEmpty() ? Map.<Long, CouponMapper.ActivityStats>of()
+                : mapper.activityStats(rows.stream().map(ActivityRow::id).toList()).stream()
+                    .collect(java.util.stream.Collectors.toMap(CouponMapper.ActivityStats::activityId, value -> value));
+        var items = rows.stream().map(row -> view(row, Objects.requireNonNull(stats.get(row.id()), "Activity statistics missing"))).toList();
         return new PageResult<>(items, mapper.countActivities(status), page, pageSize);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<CouponTarget> targets(CurrentActor actor, Long activityId, String keyword,
+                                                       int page, int pageSize, long offset) {
+        requireManager(actor);
+        var activity = requireActivity(positiveId(activityId, "activityId"), false);
+        if (keyword != null && !keyword.matches("[0-9*+\\-]{0,30}")) throw BusinessException.invalid("检索条件无效");
+        var items = mapper.targets(activity, keyword, offset, pageSize).stream()
+                .map(row -> new CouponTarget(row.userId(), row.phoneMask(), row.memberLevel(), row.fleetId())).toList();
+        return new PageResult<>(items,
+                mapper.targetCount(activity, keyword), page, pageSize);
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -135,7 +152,7 @@ public class CouponService {
         row.put("createdBy", actor.accountId());
         row.put("createdAt", utcNow());
         mapper.insertActivity(row);
-        return view(requireActivity(generatedId(row), false));
+        return activityView(requireActivity(generatedId(row), false));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -157,7 +174,7 @@ public class CouponService {
             throw BusinessException.conflict("STATE_CONFLICT", "活动状态不可转换或有效期已结束");
         }
         mapper.updateActivityStatus(activityId, status, now);
-        return view(requireActivity(activityId, false));
+        return activityView(requireActivity(activityId, false));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -354,11 +371,18 @@ public class CouponService {
         return ((Number) Objects.requireNonNull(row.get("id"), "Generated id missing")).longValue();
     }
 
-    private static CouponActivity view(ActivityRow activity) {
+    private CouponActivity activityView(ActivityRow activity) {
+        var stats = mapper.activityStats(List.of(activity.id()));
+        if (stats.size() != 1) throw new IllegalStateException("Activity statistics missing");
+        return view(activity, stats.get(0));
+    }
+
+    private static CouponActivity view(ActivityRow activity, CouponMapper.ActivityStats stats) {
         return new CouponActivity(activity.id(), activity.activityName(), activity.faceValue(),
                 activity.thresholdAmount(), activity.applicableStationId(), activity.targetMemberLevel(),
                 activity.targetFleetId(), activity.targetUserId(), activity.targetRule(), instant(activity.validFrom()),
-                instant(activity.validTo()), activity.totalQuota(), activity.issuedCount(), activity.redeemRule(),
+                instant(activity.validTo()), activity.totalQuota(), activity.issuedCount(), stats.actualIssuedCount(),
+                stats.redeemedCount(), stats.redemptionRatePct(), activity.issuedCount() == stats.actualIssuedCount(), activity.redeemRule(),
                 activity.status(), activity.createdBy(), instant(activity.createdAt()), instant(activity.updatedAt()));
     }
 

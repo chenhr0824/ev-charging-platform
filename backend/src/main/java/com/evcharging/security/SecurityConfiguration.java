@@ -4,6 +4,9 @@ import com.evcharging.common.ApiResponse;
 import com.evcharging.membership.service.facade.IdentityFacade;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +31,8 @@ import org.springframework.security.web.context.HttpSessionSecurityContextReposi
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -75,7 +80,7 @@ public class SecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf", "/", "/index.html", "/assets/**")
                         .permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/me").authenticated()
                         .requestMatchers("/api/test/**").denyAll()
                         .requestMatchers("/api/**").access((authentication, context) -> {
@@ -86,6 +91,7 @@ public class SecurityConfiguration {
                                 throw new AuthenticationServiceException("Unable to verify account", failure);
                             }
                         })
+                        .requestMatchers(SecurityConfiguration::isSpaNavigation).permitAll()
                         .anyRequest().denyAll())
                 .logout(logout -> logout.logoutUrl("/api/auth/logout").deleteCookies("JSESSIONID")
                         .logoutSuccessHandler((request, response, authentication) ->
@@ -106,7 +112,27 @@ public class SecurityConfiguration {
                                 writeResponse(json, response, 403, "FORBIDDEN", "权限不足");
                             }
                         }))
+                .addFilterAfter(new OncePerRequestFilter() {
+                    @Override
+                    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                                                    FilterChain chain) throws ServletException, IOException {
+                        if (isSpaNavigation(request) && !"/".equals(request.getServletPath())) {
+                            request.getRequestDispatcher("/index.html").forward(request, response);
+                        } else {
+                            chain.doFilter(request, response);
+                        }
+                    }
+                }, AuthorizationFilter.class)
                 .build();
+    }
+
+    private static boolean isSpaNavigation(HttpServletRequest request) {
+        String path = request.getServletPath();
+        String accept = request.getHeader("Accept");
+        return "GET".equals(request.getMethod()) && request.getDispatcherType() == DispatcherType.REQUEST
+                && accept != null && accept.contains(MediaType.TEXT_HTML_VALUE)
+                && !path.equals("/api") && !path.startsWith("/api/")
+                && !path.equals("/assets") && !path.startsWith("/assets/") && !path.contains(".");
     }
 
     private static void writeResponse(ObjectMapper json, HttpServletResponse response,

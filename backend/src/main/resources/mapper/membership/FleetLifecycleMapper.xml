@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.membership.mapper.FleetLifecycleMapper">
+  <select id="lockAccount" resultType="com.evcharging.membership.mapper.FleetLifecycleMapper$Account">
+    SELECT id,account_type,status FROM sys_account WHERE id=#{accountId} FOR UPDATE
+  </select>
+  <sql id="fleetFilter">FROM fleet <if test="accountId != null">WHERE account_id=#{accountId}</if></sql>
+  <select id="fleetCount" resultType="long">SELECT COUNT(*) <include refid="fleetFilter"/></select>
+  <select id="fleets" resultType="com.evcharging.membership.mapper.FleetMapper$FleetRow">
+    SELECT id,account_id,fleet_name,contact_phone_mask,credit_limit,status <include refid="fleetFilter"/> ORDER BY id LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <insert id="insertFleet" useGeneratedKeys="true" keyProperty="row.id">
+    INSERT INTO fleet(account_id,fleet_name,credit_limit,status) VALUES(#{row.accountId},#{row.name},#{row.creditLimit},'ACTIVE')
+  </insert>
+  <select id="activeOrderCount" resultType="int">
+    SELECT COUNT(*) FROM charging_order WHERE user_id=#{userId} AND (status IN ('CHARGING','REVIEWING') OR end_time IS NULL)
+  </select>
+  <update id="setFleet">UPDATE member_user SET fleet_id=#{fleetId,jdbcType=BIGINT} WHERE id=#{userId}</update>
+  <insert id="insertHistory">
+    INSERT INTO membership_fleet_history(user_id,from_fleet_id,to_fleet_id,actor_account_id)
+    VALUES(#{userId},#{fromFleet,jdbcType=BIGINT},#{toFleet,jdbcType=BIGINT},#{actor})
+  </insert>
+  <insert id="insertInvitation" useGeneratedKeys="true" keyProperty="row.id">
+    INSERT INTO membership_fleet_invitation(user_id,fleet_id,status,created_by) VALUES(#{row.userId},#{row.fleetId},'PENDING',#{row.actor})
+  </insert>
+  <sql id="invitationColumns">i.id,i.user_id,i.fleet_id,f.fleet_name,i.status,i.created_by,i.created_at</sql>
+  <select id="invitation" resultType="com.evcharging.membership.mapper.FleetLifecycleMapper$Invitation">
+    SELECT <include refid="invitationColumns"/> FROM membership_fleet_invitation i JOIN fleet f ON f.id=i.fleet_id
+    WHERE i.id=#{id} <if test="lock">FOR UPDATE</if>
+  </select>
+  <select id="pending" resultType="com.evcharging.membership.mapper.FleetLifecycleMapper$Invitation">
+    SELECT <include refid="invitationColumns"/> FROM membership_fleet_invitation i JOIN fleet f ON f.id=i.fleet_id
+    WHERE i.user_id=#{userId} AND i.status='PENDING' ORDER BY i.id DESC
+  </select>
+  <update id="resolveInvitation">UPDATE membership_fleet_invitation SET status=#{status},resolved_at=#{at} WHERE id=#{id} AND status='PENDING'</update>
+</mapper>

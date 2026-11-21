@@ -3,6 +3,9 @@ import { getCurrentActor, login, logout } from './api/auth.js'
 
 const currentActor = shallowRef(null)
 export const actor = readonly(currentActor)
+const boot = shallowRef('loading')
+export const bootState = readonly(boot)
+export function setBootState(value) { boot.value = value }
 
 export async function restoreSession() {
   try {
@@ -36,14 +39,17 @@ export function homeForActor(current) {
       ? { name: 'fleet', params: { fleetId: String(current.fleetId) } }
       : { name: 'fleet-lookup' }
   }
-  return { name: 'connection' }
+  if (permissions.includes('monitoring:read')) return { name: 'monitoring-dashboard' }
+  if (permissions.includes('settlement:read')) return { name: 'settlements' }
+  if (permissions.includes('billing:manage')) return '/billing/summary'
+  return { name: 'business-home' }
 }
 
 export function signedInDestination(router, path) {
   const current = currentActor.value
   if (typeof path === 'string' && /^\/(?![/\\])/.test(path)) {
     const destination = router.resolve(path)
-    if (destination.matched.length && destination.name !== 'login') {
+    if (destination.matched.length && !['login', 'not-found'].includes(destination.name)) {
       const required = destination.meta.permission
       if (!required || current?.permissions?.includes(required)) return destination.fullPath
     }

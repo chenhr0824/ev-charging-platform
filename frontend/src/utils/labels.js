@@ -90,22 +90,22 @@ export const roleMeta = {
 
 export const permissionLabels = {
   'membership:self': '本人会员服务',
-  'vehicles:self': '本人车辆',
   'orders:self': '本人订单',
   'invoice:self': '本人发票',
   'fleet:manage': '车队管理',
   'membership:manage': '会员与优惠运营',
   'billing:manage': '计费管理',
-  'assets:read': '资产只读',
+  'assets:read': '读取场站设施',
+  'assets:write': '维护场站设施',
+  'assets:review': '审核设施变更',
+  'monitoring:read': '读取监控工单',
+  'monitoring:manage': '处理监控工单',
+  'settlement:read': '读取结算',
+  'settlement:prepare': '编制结算',
+  'settlement:confirm-platform': '平台结算确认',
+  'settlement:confirm-operator': '运营商结算确认',
+  'invoice:manage': '管理发票',
   'security:manage': '授权管理',
-  'station:manage': '站点管理',
-  'pricing:manage': '定价管理',
-  'settlement:manage': '结算管理',
-  'refund:manage': '退款管理',
-  'report:read': '报表只读',
-  'audit:read': '审计只读',
-  'account:manage': '账号管理',
-  'config:manage': '配置管理'
 }
 
 export function permissionLabel(code) {
@@ -127,28 +127,3 @@ export function roleLabel(code) {
 export function roleTone(code) {
   return roleMeta[code]?.tone ?? 'b-neutral'
 }
-
-export const demoGrants = {
-  OWNER: ['assets:read', 'membership:self', 'orders:self', 'invoice:self'],
-  FLEET: ['assets:read', 'fleet:manage'],
-  OPS: ['assets:read', 'assets:write', 'monitoring:read', 'monitoring:manage'],
-  FINANCE_PLATFORM: [
-    'assets:read', 'billing:manage', 'settlement:read',
-    'settlement:prepare', 'settlement:confirm-platform', 'invoice:manage'
-  ],
-  FINANCE_OPERATOR: ['assets:read', 'settlement:read', 'settlement:confirm-operator'],
-  ADMIN: [
-    'assets:read', 'assets:review', 'billing:manage', 'monitoring:read', 'monitoring:manage',
-    'fleet:manage', 'membership:manage', 'settlement:read', 'settlement:prepare',
-    'invoice:manage', 'security:manage'
-  ]
-}
-
-export const demoAccounts = [
-  { accountId: '1', label: 'demo_owner_01', kind: '车主账号', type: 'OWNER', role: 'OWNER', memberUserId: '1', status: 'ACTIVE' },
-  { accountId: '21', label: 'demo_fleet_01', kind: '车队账号', type: 'FLEET', role: 'FLEET', status: 'ACTIVE' },
-  { accountId: '41', label: 'demo_staff_01', kind: '平台财务', type: 'STAFF', role: 'FINANCE_PLATFORM', status: 'ACTIVE' },
-  { accountId: '42', label: 'demo_staff_02', kind: '运营商财务', type: 'STAFF', role: 'FINANCE_OPERATOR', status: 'ACTIVE' },
-  { accountId: '43', label: 'demo_staff_03', kind: '运营人员', type: 'STAFF', role: 'OPS', status: 'ACTIVE' },
-  { accountId: '44', label: 'demo_staff_04', kind: '系统管理员', type: 'STAFF', role: 'ADMIN', status: 'ACTIVE' }
-]

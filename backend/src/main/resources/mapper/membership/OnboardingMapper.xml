@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.membership.mapper.OnboardingMapper">
+  <select id="ownerRole" resultType="long">SELECT id FROM sys_role WHERE role_code='OWNER' AND status='ACTIVE'</select>
+  <insert id="insertAccount" useGeneratedKeys="true" keyProperty="row.id">
+    INSERT INTO sys_account(username,password_hash,account_type,status) VALUES(#{row.username},#{row.passwordHash},'OWNER','ACTIVE')
+  </insert>
+  <insert id="insertMember" useGeneratedKeys="true" keyProperty="row.id">
+    INSERT INTO member_user(account_id,real_name_status,member_level,register_channel,registered_at,fleet_id,status)
+    VALUES(#{row.accountId},'UNVERIFIED','NORMAL',#{row.channel},#{row.at},#{row.fleetId,jdbcType=BIGINT},'ACTIVE')
+  </insert>
+  <insert id="insertWallet">INSERT INTO member_account(user_id,balance,frozen_amount,version,status) VALUES(#{userId},0,0,0,'ACTIVE')</insert>
+  <insert id="insertRole">INSERT INTO sys_user_role(account_id,role_id) VALUES(#{accountId},#{roleId})</insert>
+  <insert id="insertOnboarding">INSERT INTO membership_onboarding(user_id) VALUES(#{userId})</insert>
+  <select id="lockMember" resultType="com.evcharging.membership.mapper.OnboardingMapper$Member">
+    SELECT id,account_id,status,real_name_status FROM member_user WHERE id=#{userId} FOR UPDATE
+  </select>
+  <insert id="insertVerification" useGeneratedKeys="true" keyProperty="row.id">
+    INSERT INTO membership_verification(user_id,name_cipher,name_mask,document_cipher,document_mask,document_hash,status,submitted_at)
+    VALUES(#{row.userId},#{row.nameCipher},#{row.nameMask},#{row.documentCipher},#{row.documentMask},#{row.documentHash},'PENDING',#{row.at})
+  </insert>
+  <sql id="verificationColumns">id,user_id,name_mask,document_mask,status,submitted_at,reviewed_at,reviewed_by,review_note</sql>
+  <select id="verification" resultType="com.evcharging.membership.mapper.OnboardingMapper$Verification">
+    SELECT <include refid="verificationColumns"/> FROM membership_verification WHERE id=#{id} <if test="lock">FOR UPDATE</if>
+  </select>
+  <select id="pending" resultType="com.evcharging.membership.mapper.OnboardingMapper$Verification">
+    SELECT <include refid="verificationColumns"/> FROM membership_verification WHERE status='PENDING' ORDER BY submitted_at,id LIMIT #{limit} OFFSET #{offset}
+  </select>
+  <select id="pendingCount" resultType="long">SELECT COUNT(*) FROM membership_verification WHERE status='PENDING'</select>
+  <update id="setMemberRealNameStatus">UPDATE member_user SET real_name_status=#{status} WHERE id=#{userId}</update>
+  <update id="review">UPDATE membership_verification SET status=#{status},reviewed_by=#{actor},review_note=#{note,jdbcType=VARCHAR},reviewed_at=#{at} WHERE id=#{id} AND status='PENDING'</update>
+  <select id="onboardingExists" resultType="int">SELECT COUNT(*) FROM membership_onboarding WHERE user_id=#{userId}</select>
+  <select id="onboardingIssue" resultType="long">SELECT welcome_issue_id FROM membership_onboarding WHERE user_id=#{userId}</select>
+  <select id="welcomeActivity" resultType="long">SELECT activity_id FROM membership_welcome_config WHERE id=1 <if test="lock">FOR UPDATE</if></select>
+  <update id="setWelcomeActivity">UPDATE membership_welcome_config SET activity_id=#{activityId} WHERE id=1</update>
+  <update id="recordWelcomeIssue">UPDATE membership_onboarding SET welcome_issue_id=#{issueId} WHERE user_id=#{userId} AND welcome_issue_id IS NULL</update>
+</mapper>

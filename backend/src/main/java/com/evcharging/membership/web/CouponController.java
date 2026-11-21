@@ -2,10 +2,11 @@ package com.evcharging.membership.web;
 
 import com.evcharging.common.ApiResponse;
 import com.evcharging.common.BusinessException;
-import com.evcharging.common.PageResult;
+import com.evcharging.membership.dto.PageResult;
 import com.evcharging.membership.dto.Coupon;
 import com.evcharging.membership.dto.CouponActivity;
 import com.evcharging.membership.dto.CouponIssueBatch;
+import com.evcharging.membership.dto.CouponTarget;
 import com.evcharging.membership.service.CouponService;
 import com.evcharging.membership.service.facade.IdentityFacade;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -78,6 +79,15 @@ public class CouponController {
         MembershipWeb.fields(body, "userIds");
         var result = service.issue(identity.currentActor(), activityId, MembershipWeb.ids(body, "userIds", 100));
         return ResponseEntity.status(HttpStatus.CREATED).body(ok(result));
+    }
+
+    @GetMapping("/coupon-activities/{activityId}/targets")
+    ApiResponse<PageResult<CouponTarget>> targets(
+            @PathVariable Long activityId, @RequestParam MultiValueMap<String, String> query) {
+        MembershipWeb.query(query, "keyword", "page", "pageSize");
+        var page = MembershipWeb.page(query);
+        return ok(service.targets(identity.currentActor(), activityId, query.getFirst("keyword"),
+                page.page(), page.pageSize(), page.offset()));
     }
 
     private static Long optionalId(JsonNode body, String field) {

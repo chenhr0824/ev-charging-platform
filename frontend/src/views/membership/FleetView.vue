@@ -1,12 +1,14 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../../components/AppIcon.vue'
 import BaseDrawer from '../../components/BaseDrawer.vue'
 import PagerBar from '../../components/PagerBar.vue'
 import StateBlock from '../../components/StateBlock.vue'
 import {
-  getFleet, getFleetMembers, getFleetUsage, updateFleetLimit, updateFleetMemberLimit
+  getFleet, getFleetMembers, getFleetUsage, updateFleetLimit, updateFleetMemberLimit,
+  getFleets, createFleet, openFleetCards, inviteFleetMember, removeFleetMember, transferFleetMember,
+  getFleetDriverVehicles, bindFleetDriverVehicle, unbindFleetDriverVehicle, transferFleetDriverVehicle
 } from '../../api/membership.js'
 import { useResource } from '../../composables/useResource.js'
 import { pageData, payload } from '../../utils/api.js'
@@ -29,6 +31,87 @@ const currentUsageLoading = ref(false)
 const currentUsageError = ref(null)
 const memberPage = ref(1)
 const memberPageSize = 10
+const fleetDirectory = ref([])
+const lifecycleError = ref('')
+const lifecycleBusy = ref(false)
+const createName = ref(''), createAccount = ref(''), createLimit = ref('0.00')
+const inviteUser = ref(''), cardNames = ref(''), cardPassword = ref('')
+const lifecycleOpen = ref(false), lifecycleMode = ref('')
+const driver = ref(null), driverVehicles = ref([])
+const vehicleForm = reactive({ plateNo: '', model: '', batteryCapacityKwh: '', maxChargePowerKw: '', fastChargeSupported: true })
+const platformAdmin = computed(() => actor.value?.roles?.includes('ADMIN') && actor.value?.allOperators)
+
+async function loadDirectory() {
+  try { fleetDirectory.value = pageData(await getFleets({ page: 1, pageSize: 100 })).items }
+  catch (e) { lifecycleError.value = fieldError(e) }
+}
+onMounted(loadDirectory)
+
+async function createTeam() {
+  const creditLimit = optionalMoneyInput(createLimit.value)
+  if (!createName.value.trim() || creditLimit === null || creditLimit === undefined) { lifecycleError.value = '请填写车队名称及非负额度。'; return }
+  const body = { fleetName: createName.value.trim(), creditLimit }
+  if (platformAdmin.value) body.accountId = createAccount.value.trim()
+  lifecycleBusy.value = true; lifecycleError.value = ''
+  try { const fleet = payload(await createFleet(body)); await loadDirectory(); await router.push({ name: 'fleet', params: { fleetId: fleet.id } }) }
+  catch (e) { lifecycleError.value = fieldError(e) } finally { lifecycleBusy.value = false }
+}
+
+function openLifecycle(mode) { lifecycleMode.value = mode; lifecycleError.value = ''; inviteUser.value = ''; cardNames.value = ''; cardPassword.value = ''; lifecycleOpen.value = true }
+async function submitLifecycle() {
+  if (lifecycleBusy.value) return
+  lifecycleBusy.value = true; lifecycleError.value = ''
+  try {
+    if (lifecycleMode.value === 'invite') {
+      await inviteFleetMember(fleetId.value, inviteUser.value.trim()); showToast('邀请已发送，等待会员确认')
+    } else {
+      const names = cardNames.value.split(/[\s,，]+/).filter(Boolean)
+      if (!names.length || names.length > 100 || !cardPassword.value) { lifecycleError.value = '请输入 1–100 个账号和初始密码。'; return }
+      await openFleetCards(fleetId.value, names.map(username => ({ username, password: cardPassword.value })))
+      cardPassword.value = ''; loadMembersPage(); showToast(`已为 ${names.length} 名成员开卡`)
+    }
+    lifecycleOpen.value = false
+  } catch (e) { lifecycleError.value = fieldError(e) }
+  finally { lifecycleBusy.value = false }
+}
+async function removeMember(member) {
+  if (!window.confirm(`确认移除会员 #${member.id}？存在活动订单时不能移除。`)) return
+  try { await removeFleetMember(fleetId.value, member.id); loadMembersPage(); loadUsagePeriod(); showToast('成员已移除') }
+  catch (e) { showToast(fieldError(e)) }
+}
+async function transferMember(member) {
+  const target = window.prompt('请输入目标车队 ID：')
+  if (!target) return
+  if (!/^[1-9]\d{0,18}$/.test(target)) { showToast('车队 ID 无效'); return }
+  try { await transferFleetMember(fleetId.value, member.id, target); loadMembersPage(); loadUsagePeriod(); showToast('成员已转队') }
+  catch (e) { showToast(fieldError(e)) }
+}
+async function loadDriverVehicles() {
+  if (!driver.value) return
+  try { driverVehicles.value = pageData(await getFleetDriverVehicles(fleetId.value, driver.value.id, { page: 1, pageSize: 100 })).items }
+  catch (e) { lifecycleError.value = fieldError(e) }
+}
+async function manageVehicles(member) {
+  driver.value = member; driverVehicles.value = []; Object.assign(vehicleForm, { plateNo: '', model: '', batteryCapacityKwh: '', maxChargePowerKw: '', fastChargeSupported: true })
+  openLifecycle('vehicles'); await loadDriverVehicles()
+}
+async function bindDriverVehicle() {
+  lifecycleBusy.value = true; lifecycleError.value = ''
+  try { await bindFleetDriverVehicle(fleetId.value, driver.value.id, { ...vehicleForm }); Object.assign(vehicleForm, { plateNo: '', model: '', batteryCapacityKwh: '', maxChargePowerKw: '', fastChargeSupported: true }); await loadDriverVehicles(); showToast('车辆已绑定到该用车人') }
+  catch (e) { lifecycleError.value = fieldError(e) } finally { lifecycleBusy.value = false }
+}
+async function unbindDriverVehicle(vehicle) {
+  if (!window.confirm(`确认解绑 ${vehicle.plateMask}？`)) return
+  try { await unbindFleetDriverVehicle(fleetId.value, driver.value.id, vehicle.bindingId); await loadDriverVehicles(); showToast('车辆已解绑') }
+  catch (e) { lifecycleError.value = fieldError(e) }
+}
+async function transferDriverVehicle(vehicle) {
+  const target = window.prompt('请输入目标用车人会员编号：')
+  if (!target) return
+  if (!/^[1-9]\d{0,18}$/.test(target)) { lifecycleError.value = '会员编号无效'; return }
+  try { await transferFleetDriverVehicle(fleetId.value, driver.value.id, vehicle.bindingId, target); await loadDriverVehicles(); showToast('已更换用车人') }
+  catch (e) { lifecycleError.value = fieldError(e) }
+}
 
 const { data: fleetData, loading: fleetLoading, error: fleetError, load: loadFleet } = useResource((id) => getFleet(id).then(payload))
 const { data: usageData, loading: usageLoading, error: usageError, load: loadUsage } = useResource((id, value) => getFleetUsage(id, value).then(payload))
@@ -254,6 +337,16 @@ async function submitMemberLimit() {
       <p v-if="lookupError" class="form-error" role="alert">{{ lookupError }}</p>
       <button class="btn btn-primary" type="submit" style="justify-self: start">查看车队</button>
     </form>
+    <div class="form-grid" style="margin-top: 20px">
+      <h3>可管理的车队</h3>
+      <button v-for="fleet in fleetDirectory" :key="fleet.id" class="link-btn" type="button" @click="router.push({ name: 'fleet', params: { fleetId: fleet.id } })">{{ fleet.fleetName }} · #{{ fleet.id }}</button>
+      <h3>创建车队</h3>
+      <input v-if="platformAdmin" v-model="createAccount" class="control" placeholder="车队账号 ID" />
+      <input v-model="createName" class="control" placeholder="车队名称" />
+      <input v-model="createLimit" class="control" placeholder="月额度" inputmode="decimal" />
+      <p v-if="lifecycleError" class="form-error" role="alert">{{ lifecycleError }}</p>
+      <button class="btn btn-primary" type="button" :disabled="lifecycleBusy" @click="createTeam">创建车队</button>
+    </div>
   </div>
 
   <template v-else>
@@ -329,7 +422,7 @@ async function submitMemberLimit() {
       <div class="panel s7">
         <div class="panel-head">
           <span class="panel-title">车队成员用量</span>
-          <span class="panel-hint">个人月限额 null = 无限制</span>
+          <span><button class="btn btn-sm" @click="openLifecycle('invite')">邀请成员</button> <button class="btn btn-sm" @click="openLifecycle('cards')">批量开卡</button></span>
         </div>
         <div v-if="membersLoading" class="skeleton sk-rows">
           <div class="sk" />
@@ -372,6 +465,9 @@ async function submitMemberLimit() {
                   </td>
                   <td class="cell-actions">
                     <button class="link-btn" type="button" @click="openMemberLimit(member)">调额</button>
+                    <button class="link-btn" type="button" @click="manageVehicles(member)">车辆</button>
+                    <button class="link-btn" type="button" @click="removeMember(member)">移除</button>
+                    <button v-if="platformAdmin" class="link-btn" type="button" @click="transferMember(member)">转队</button>
                   </td>
                 </tr>
               </tbody>
@@ -383,6 +479,24 @@ async function submitMemberLimit() {
       </div>
     </div>
   </template>
+
+  <BaseDrawer :open="lifecycleOpen" :title="lifecycleMode === 'invite' ? '邀请成员' : lifecycleMode === 'cards' ? '批量开卡' : '用车人车辆'" @close="lifecycleOpen = false; cardPassword = ''">
+    <div class="form-grid">
+      <template v-if="lifecycleMode === 'invite'"><label for="invite-user">会员编号</label><input id="invite-user" v-model="inviteUser" class="control" inputmode="numeric" /><p class="form-hint">会员确认邀请后才会加入；活动订单期间不能转队。</p></template>
+      <template v-else-if="lifecycleMode === 'cards'"><label for="card-names">新成员账号（每行一个，最多 100 个）</label><textarea id="card-names" v-model="cardNames" class="control" rows="5" /><label for="card-password">初始密码</label><input id="card-password" v-model="cardPassword" type="password" autocomplete="new-password" class="control" /><p class="form-hint">本批账号使用相同初始密码；开卡失败时整批回滚。</p></template>
+      <template v-else>
+        <p>用车人：会员 #{{ driver?.id }}</p>
+        <div v-for="vehicle in driverVehicles" :key="vehicle.bindingId" class="row">{{ vehicle.plateMask }} · {{ vehicle.model }} <button class="link-btn" @click="transferDriverVehicle(vehicle)">更换用车人</button><button class="link-btn" @click="unbindDriverVehicle(vehicle)">解绑</button></div>
+        <p v-if="!driverVehicles.length" class="form-hint">暂无绑定车辆。</p>
+        <input v-model="vehicleForm.plateNo" class="control" placeholder="车牌号" /><input v-model="vehicleForm.model" class="control" placeholder="车型" />
+        <input v-model="vehicleForm.batteryCapacityKwh" class="control" placeholder="电池容量（kWh）" inputmode="decimal" /><input v-model="vehicleForm.maxChargePowerKw" class="control" placeholder="最大充电功率（kW）" inputmode="decimal" />
+        <label><input v-model="vehicleForm.fastChargeSupported" type="checkbox" /> 支持快充</label>
+        <button class="btn" type="button" :disabled="lifecycleBusy" @click="bindDriverVehicle">绑定车辆</button>
+      </template>
+      <p v-if="lifecycleError" class="form-error" role="alert">{{ lifecycleError }}</p>
+    </div>
+    <template #foot><button class="btn" type="button" @click="lifecycleOpen = false; cardPassword = ''">关闭</button><button v-if="lifecycleMode !== 'vehicles'" class="btn btn-primary" :disabled="lifecycleBusy" @click="submitLifecycle">确认</button></template>
+  </BaseDrawer>
 
   <BaseDrawer :open="fleetLimitOpen" title="调整车队额度" @close="fleetLimitOpen = false">
     <div class="form-grid">

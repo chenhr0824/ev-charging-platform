@@ -3,10 +3,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import AppIcon from './components/AppIcon.vue'
 import ToastHost from './components/ToastHost.vue'
-import { actor, homeForActor, signOut } from './session.js'
+import { actor, bootState, homeForActor, setBootState, signOut } from './session.js'
 import { getCoupons } from './api/membership.js'
 import { showToast } from './composables/useToast.js'
 import { errorMessage } from './utils/apiError.js'
+import { countUnseenCoupons } from './utils/couponSeen.js'
 import { permissionLabel, roleLabel, roleMeta } from './utils/labels.js'
 
 const route = useRoute()
@@ -18,6 +19,7 @@ const searchQuery = ref('')
 const searchInput = ref(null)
 const couponCount = ref(0)
 const signingOut = ref(false)
+let couponRequest = 0
 
 const isLogin = computed(() => route.name === 'login')
 const permissions = computed(() => actor.value?.permissions ?? [])
@@ -104,17 +106,38 @@ function onSearchKey(event) {
   }
 }
 
+function retryBoot() {
+  setBootState('loading')
+  router.replace(`${window.location.pathname}${window.location.search}${window.location.hash}`)
+}
+
 async function loadCouponCount() {
+  const request = ++couponRequest
+  const accountId = actor.value?.accountId
   if (!can('membership:self')) {
     couponCount.value = 0
     return
   }
   try {
-    const { data } = await getCoupons({ status: 'UNUSED', page: 1, pageSize: 1 })
-    couponCount.value = data.data?.total ?? 0
+    const all = []
+    let page = 1, total = 0
+    do {
+      const { data } = await getCoupons({ page, pageSize: 100 })
+      const items = data.data?.items ?? []
+      if (!items.length) break
+      all.push(...items)
+      total = data.data?.total ?? 0
+      page += 1
+    } while (all.length < total)
+    if (request !== couponRequest || actor.value?.accountId !== accountId) return
+    couponCount.value = countUnseenCoupons(accountId, all)
   } catch {
-    couponCount.value = 0
+    if (request === couponRequest) couponCount.value = 0
   }
+}
+
+function onCouponsSeen(event) {
+  if (String(actor.value?.accountId) === event.detail?.accountId) loadCouponCount()
 }
 
 async function exit() {
@@ -162,22 +185,27 @@ watch(actor, loadCouponCount, { immediate: true })
 
 onMounted(() => {
   window.addEventListener('ev:session-expired', onSessionExpired)
+  window.addEventListener('ev:coupons-seen', onCouponsSeen)
+  window.addEventListener('focus', loadCouponCount)
   document.addEventListener('click', onDocumentClick)
   document.addEventListener('keydown', onDocumentKeydown)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('ev:session-expired', onSessionExpired)
+  window.removeEventListener('ev:coupons-seen', onCouponsSeen)
+  window.removeEventListener('focus', loadCouponCount)
   document.removeEventListener('click', onDocumentClick)
   document.removeEventListener('keydown', onDocumentKeydown)
 })
 </script>
 
 <template>
-  <div v-if="!route.name" class="boot-screen">
+  <div v-if="bootState !== 'ready'" class="boot-screen">
     <div>
       <span class="mark"><AppIcon name="bolt" :size="22" /></span>
-      <p>正在恢复会话…</p>
+      <p>{{ bootState === 'error' ? '无法恢复会话，请检查连接后重试。' : '正在恢复会话…' }}</p>
+      <button v-if="bootState === 'error'" class="btn btn-primary" type="button" @click="retryBoot">重试</button>
     </div>
   </div>
 

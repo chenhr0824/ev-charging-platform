@@ -2,7 +2,7 @@ package com.evcharging.membership.web;
 
 import com.evcharging.common.ApiResponse;
 import com.evcharging.common.BusinessException;
-import com.evcharging.common.PageResult;
+import com.evcharging.membership.dto.PageResult;
 import com.evcharging.membership.dto.MemberProfile;
 import com.evcharging.membership.dto.VehicleUnboundView;
 import com.evcharging.membership.dto.VehicleView;

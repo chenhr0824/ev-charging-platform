@@ -17,6 +17,14 @@ public interface SecurityGrantMapper {
 
     long permissionCount();
 
+    List<SecurityGrantViews.Account> accounts(@Param("offset") long offset, @Param("limit") int limit);
+
+    long accountCount();
+
+    int roleExists(@Param("roleId") Long roleId);
+
+    int accountExists(@Param("accountId") Long accountId);
+
     Long lockCatalog();
 
     List<RoleRow> lockRoles();
