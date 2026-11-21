@@ -23,13 +23,11 @@ with socket.socket() as probe:
     probe.bind(("127.0.0.1", 0))
     port = probe.getsockname()[1]
 
-def execute(sql, database=None):
-    command = [str(mysql_bin / "mysql.exe"), "--no-defaults",
-               "--protocol=TCP", "-h127.0.0.1", f"-P{port}", "-uroot",
-               "--default-character-set=utf8mb4", "--batch"]
-    if database is not None:
-        command.append(f"--database={database}")
-    result = subprocess.run(command, input=sql.encode("utf-8"), capture_output=True)
+def execute(sql):
+    result = subprocess.run([str(mysql_bin / "mysql.exe"), "--no-defaults",
+                             "--protocol=TCP", "-h127.0.0.1", f"-P{port}", "-uroot",
+                             "--default-character-set=utf8mb4", "--batch"],
+                            input=sql.encode("utf-8"), capture_output=True)
     if result.returncode:
         raise RuntimeError(result.stderr.decode("utf-8", "replace"))
     return result.stdout.decode("utf-8", "replace")
@@ -59,9 +57,10 @@ with (run / "server.log").open("wb") as server_log:
         sql = re.sub(r"(?m)^SOURCE ([^;]+);",
                      lambda match: (root / match.group(1)).read_text(encoding="utf-8-sig"), sql)
         execute(sql)
+        for migration in sorted((root / "database/migrations").glob("*assets*.sql")):
+            execute("USE ev_charging;\n" + migration.read_text(encoding="utf-8-sig"))
         execute((root / "database/seed/unified.sql").read_text(encoding="utf-8-sig"))
-        execute((root / "database/objects/assets.sql").read_text(encoding="utf-8-sig"),
-                database="ev_charging")
+        execute((root / "database/objects/assets.sql").read_text(encoding="utf-8-sig"))
         verification = execute((root / "database/seed/verify_unified.sql").read_text(encoding="utf-8-sig"))
         check_rows = []
         lines = verification.splitlines()

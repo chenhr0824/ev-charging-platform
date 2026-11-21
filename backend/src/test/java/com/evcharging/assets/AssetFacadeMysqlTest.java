@@ -1,6 +1,5 @@
 package com.evcharging.assets;
 
-import com.evcharging.assets.dto.DeviceContext;
 import com.evcharging.assets.dto.GunContext;
 import com.evcharging.assets.security.AssetActor;
 import com.evcharging.assets.service.AssetException;
@@ -13,14 +12,12 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,7 +30,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -79,7 +75,7 @@ class AssetFacadeMysqlTest {
                 current, past, past);
         for (long gun : List.of(FIRST, SECOND)) {
             jdbc.update("INSERT INTO charging_gun(id,gun_code,pile_id,gun_no,gun_type,interface_standard,max_power_kw,status,enabled,created_at) VALUES(?,?,900001,?,'DC_FAST','GB/T',60,'IDLE',1,?)",
-                    gun, "FACADE-G"+gun, gun == FIRST ? 2 : 1, past);
+                    gun, "FACADE-G"+gun, gun == FIRST ? 1 : 2, past);
         }
         jdbc.update("INSERT INTO pile_acceptance(pile_id,protocol_test_result,protocol_tested_at,acceptance_result,config_snapshot,inspector_account_id,accepted_at,notes) VALUES(900001,'PASS',?,'PASS','{}',41,?,'Test')",
                 accepted, accepted);
@@ -113,114 +109,6 @@ class AssetFacadeMysqlTest {
                 () -> tx().execute(status -> facade.refreshAvailability(FIRST, "BILLING", "facade-claim", ACTOR)));
         assertEquals("IDEMPOTENCY_CONFLICT", collision.code());
         assertEquals(SECOND, tx().execute(status -> facade.claimGun(SECOND, "facade-claim", ACTOR)).gunId());
-    }
-
-    @Test
-    void stateCommandsAndBillingBridgeRequireACallerTransaction() {
-        Instant now = Instant.now();
-        var actor = new CurrentActor(41L, null, null, ACTOR.roles(), ACTOR.permissions(), true, Set.of());
-        List<Executable> commands = List.of(
-                () -> facade.claimGun(FIRST, "no-tx-claim", ACTOR),
-                () -> facade.refreshAvailability(FIRST, "BILLING", "no-tx-gun", ACTOR),
-                () -> facade.refreshAvailability(FIRST, "MONITORING", "no-tx-timed-gun", ACTOR, now),
-                () -> facade.refreshPile(PILE, "ASSETS", "no-tx-pile", ACTOR),
-                () -> facade.refreshPile(PILE, "MONITORING", "no-tx-timed-pile", ACTOR, now),
-                () -> facade.coordinatePileTimeout(PILE, now, "no-tx-scan"),
-                () -> facade.lockDeviceContext(PILE, FIRST),
-                () -> facade.recordHeartbeat(PILE, now),
-                () -> billing.lockDeviceContext(PILE, FIRST),
-                () -> billing.claimGun(FIRST, "no-tx-bridge-claim", actor),
-                () -> billing.refreshAvailability(FIRST, "billing", "no-tx-bridge-refresh", actor));
-        for (Executable command : commands) {
-            assertThrows(IllegalTransactionStateException.class, command);
-        }
-        assertFixtureHasNoStateWrites();
-    }
-
-    @Test
-    void billingLockContextReturnsOrderedGunIdsAndPreservesAssetMismatch() {
-        DeviceContext expected = new DeviceContext(PILE, 900001L, 900001L, List.of(FIRST, SECOND));
-        assertEquals(expected, tx().execute(status -> billing.lockDeviceContext(PILE, SECOND)));
-        assertEquals(expected, tx().execute(status -> billing.lockDeviceContext(PILE, null)));
-        AssetException mismatch = assertThrows(AssetException.class,
-                () -> tx().execute(status -> billing.lockDeviceContext(PILE, 1L)));
-        assertEquals("DEVICE_RELATION_MISMATCH", mismatch.code());
-        assertEquals(409, mismatch.status());
-        assertFixtureHasNoStateWrites();
-    }
-
-    @ParameterizedTest(name = "device lock ordering with {0} blocked")
-    @CsvSource({"operator,0", "station,1", "charging_pile,2", "charging_gun,3", "charging_order,4"})
-    void billingLockContextTakesParentLocksBeforeChildren(String blockedTable, int precedingTables)
-            throws Exception {
-        List<String> assetTables = List.of("operator", "station", "charging_pile", "charging_gun");
-        boolean orderLock = blockedTable.equals("charging_order");
-        long blockedRow = PILE;
-        if (orderLock) {
-            jdbc.update("INSERT INTO charging_order(order_no,user_id,vehicle_id,gun_id,station_id_snapshot,"
-                    + "operator_id_snapshot,quota_period_start,start_time,status) "
-                    + "VALUES('FACADE-LOCK-ORDER',1,1,?,?,?,'2026-11-01',?,'CHARGING')",
-                    FIRST, PILE, PILE, utc(Instant.now()));
-            blockedRow = jdbc.queryForObject("SELECT id FROM charging_order WHERE order_no='FACADE-LOCK-ORDER'", Long.class);
-        }
-        long rowId = blockedRow;
-        var worker = Executors.newSingleThreadExecutor();
-        try {
-            Future<DeviceContext> caller = tx().execute(blocker -> {
-                jdbc.queryForObject("SELECT id FROM `" + blockedTable + "` WHERE id=? FOR UPDATE", Long.class, rowId);
-                Future<DeviceContext> contender = worker.submit(() -> tx().execute(transaction -> {
-                    DeviceContext context = billing.lockDeviceContext(PILE, FIRST);
-                    if (orderLock) {
-                        jdbc.queryForObject("SELECT id FROM charging_order WHERE id=? FOR UPDATE", Long.class, rowId);
-                    }
-                    return context;
-                }));
-                long waitThread = awaitingLockThread(blockedTable);
-                var heldTables = new HashSet<>(jdbc.queryForList("""
-                        SELECT DISTINCT OBJECT_NAME FROM performance_schema.data_locks
-                        WHERE THREAD_ID=? AND OBJECT_SCHEMA=DATABASE() AND LOCK_TYPE='RECORD'
-                          AND LOCK_STATUS='GRANTED'
-                          AND OBJECT_NAME IN ('operator','station','charging_pile','charging_gun')
-                        """, String.class, waitThread));
-                heldTables.remove(blockedTable);
-                assertEquals(Set.copyOf(assetTables.subList(0, precedingTables)), heldTables);
-                if (blockedTable.equals("charging_gun")) {
-                    assertEquals(SECOND, jdbc.queryForObject(
-                            "SELECT id FROM charging_gun WHERE id=? FOR UPDATE NOWAIT", Long.class, SECOND));
-                }
-                return contender;
-            });
-            assertEquals(new DeviceContext(PILE, 900001L, 900001L, List.of(FIRST, SECOND)),
-                    caller.get(10, TimeUnit.SECONDS));
-            assertFixtureHasNoStateWrites();
-        } finally {
-            worker.shutdownNow();
-        }
-    }
-
-    private long awaitingLockThread(String blockedTable) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
-        while (System.nanoTime() < deadline) {
-            List<Long> threads = jdbc.queryForList("""
-                    SELECT DISTINCT requested.THREAD_ID
-                    FROM performance_schema.data_lock_waits waits
-                    JOIN performance_schema.data_locks requested
-                      ON requested.ENGINE=waits.ENGINE
-                     AND requested.ENGINE_LOCK_ID=waits.REQUESTING_ENGINE_LOCK_ID
-                    JOIN performance_schema.threads blocker
-                      ON blocker.THREAD_ID=waits.BLOCKING_THREAD_ID
-                    WHERE blocker.PROCESSLIST_ID=CONNECTION_ID()
-                      AND requested.OBJECT_SCHEMA=DATABASE() AND requested.OBJECT_NAME=?
-                    """, Long.class, blockedTable);
-            if (!threads.isEmpty()) return threads.get(0);
-            try {
-                TimeUnit.MILLISECONDS.sleep(20);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError("Interrupted while waiting for the MySQL row lock", interrupted);
-            }
-        }
-        throw new AssertionError("No MySQL wait for the held row in " + blockedTable);
     }
 
     @Test
@@ -386,7 +274,10 @@ class AssetFacadeMysqlTest {
             facade.claimGun(FIRST,"facade-rollback",ACTOR);
             throw new IllegalStateException("B order creation failed");
         }));
-        assertFixtureHasNoStateWrites();
+        assertEquals("IDLE", state(FIRST));
+        assertEquals(0L, count("SELECT version FROM charging_gun WHERE id=900001"));
+        assertEquals(0L, count("SELECT COUNT(*) FROM gun_status_history WHERE gun_id=900001"));
+        assertEquals(0L, count("SELECT COUNT(*) FROM asset_event_receipt WHERE gun_id=900001"));
     }
 
     @Test

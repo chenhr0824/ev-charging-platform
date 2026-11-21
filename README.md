@@ -104,44 +104,13 @@ python scripts/test_local_settlement.py
 
 电站地图从 `GET /api/stations` 读取当前账号可见场站，测试点使用高德坐标。可直接点“在高德地图查看此站”。要启用站内高德底图，请在 `frontend/.env.local` 设置 `VITE_AMAP_KEY` 和 `VITE_AMAP_SECURITY_CODE` 为本机开发使用的 Web 端 JS Key 和安全密钥，重启前端。无凭据或 SDK 加载失败时可用坐标图选站开充。
 
-手动升级旧库前先备份。已有的全局峰平谷配置通过 `database/migrations/20261121_station_periods.sql` 迁移到每个场站，实名资料与新人券配置通过 `database/migrations/20261121_membership_enrollment.sql` 安装。监控历史使用 database/migrations/20261121_monitor_partitions.sql 保留原时间边界并增加桩号子分区。对旧统一演示数据可再执行 database/seed/upgrade_demo.sql 以补齐地图坐标、缺少的费率及新人券。
-
-### Module A database upgrades
-
-Back up the existing database before upgrading. Connect to the target database from the repository root and run `SELECT DATABASE();` to confirm the selected schema. Keep the database open in the same MySQL client session for the `SOURCE` commands below. Retain existing orders, alarms, acceptance records, device status history, and event receipts.
-
-Check deployment records and the current schema. Apply only the pending A migrations in this order.
-
-| Migration | Purpose and installation check |
-| --- | --- |
-| `database/migrations/20261119_assets_event_receipt.sql` | Creates `asset_event_receipt`. Check that the table exists with `SHOW CREATE TABLE asset_event_receipt;`. |
-| `database/migrations/20261120_assets_support.sql` | Adds `asset_change_applied_snapshot`, `event_occurred_at`, device-scoped receipt indexes, and the gun lock index `idx_gun_pile_id`. Check the snapshot table, receipt column, both unique indexes `uk_asset_event_receipt_gun` and `uk_asset_event_receipt_pile`, and the lock index. |
-| `database/migrations/20261120_assets_untimed_receipts.sql` | Clears legacy synthetic event times on recognized untimed receipts. Confirm execution in the deployment record. It adds no schema object and preserves genuine event times, receipt payloads, and creation times. |
-
-Run `SOURCE` with each pending migration path in the table. Reserve `database/init.sql` for fresh databases. If an existing installation predates `idx_gun_pile_id`, run the updated support migration again before deploying the backend. Its guards add the missing index while keeping existing data. After the pending migrations, run `SOURCE database/objects/assets.sql;` in the selected database to reinstall A's views, procedure, and triggers.
-
-Verify `v_station_facility_status`, `v_available_charging_gun`, `v_asset_status_history`, and `v_pile_warranty_due` with `SELECT … LIMIT 1`. Use `SHOW PROCEDURE STATUS` and `SHOW TRIGGERS` in the target database to check `sp_register_charging_gun`, `trg_gun_validate_insert`, `trg_gun_validate_update`, and `trg_pile_validate_capacity_power`. The A scripts operate in the selected schema. Follow each other module's installation instructions for its own objects.
-
-On the first start of a fresh demo database, `scripts/start_local.py` loads the module scripts under `database/objects/` automatically. For a reused demo database, follow the upgrade steps above.
+手动升级旧库前先备份。已有的全局峰平谷配置通过 `database/migrations/20261121_station_periods.sql` 迁移到每个场站，实名资料与新人券配置通过 `database/migrations/20261121_membership_enrollment.sql` 安装。监控历史使用 database/migrations/20261121_monitor_partitions.sql 保留原时间边界并增加桩号子分区。运行旧库升级时先确认已安装之前的 A 模块迁移，随后在所选库重新加载业务视图。对旧统一演示数据可再执行 database/seed/upgrade_demo.sql 以补齐地图坐标、缺少的费率及新人券。
 
 ### 手动分步启动（Windows CMD）
 
 在仓库根目录打开两个终端。运行 `java -version`、`mvn -v`、`node -v`，确认 Maven 使用 JDK 17、Node 为 24。骨架固定 Spring Boot 3.5.16、MyBatis Starter 3.0.5；前端用 `package-lock.json` 锁定版本。
 
 1. **初始化本地数据库。** 启动本机 MySQL 8.0.44，用有建库权限的账号登录。在仓库根目录运行 `mysql -u root -p`，进入 MySQL 提示符后执行 `SOURCE database/init.sql`。脚本已整合 A–E 的 46 张基础表、跨模块外键和快照保护触发器，首次在空库执行，不是可反复运行的增量迁移脚本。随后按 [统一测试数据说明](docs/shared/统一测试数据说明.md) 导入 `database/seed/unified.sql` 并执行 `database/seed/verify_unified.sql`。为应用准备一个能访问该库的本地账号。
-
-   For a fresh demo database, run the following in one MySQL client session from the repository root. `init.sql` creates and selects `ev_charging` and loads all three A migrations.
-
-   ```sql
-   SOURCE database/init.sql;
-   SOURCE database/seed/unified.sql;
-   SOURCE database/seed/verify_unified.sql;
-   SOURCE database/seed/membership_rbac.sql;
-   SOURCE database/objects/assets.sql;
-   ```
-
-   The fixture verification should report zero violations for all 14 checks. The RBAC seed enables demo sign-in. Follow each module owner's installation instructions for its remaining SQL objects when starting manually.
-
 2. **启动后端。** 在第一个 CMD 设置本机连接信息，替换示例中的用户名和密码后再执行。环境变量仅在当前窗口生效。
 
    ```cmd
