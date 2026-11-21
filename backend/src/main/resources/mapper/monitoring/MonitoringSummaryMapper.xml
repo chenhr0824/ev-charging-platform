@@ -8,6 +8,17 @@
             <if test="stationId != null">AND p.station_id = #{stationId}</if>
             <if test="from != null">AND r.collected_at &gt;= #{from}</if>
             <if test="to != null">AND r.collected_at &lt; #{to}</if>
+            <if test="operatorIds != null">
+                <choose>
+                    <when test="operatorIds.size() > 0">
+                        AND p.station_id IN (
+                            SELECT s.id FROM station s WHERE s.operator_id IN
+                            <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                        )
+                    </when>
+                    <otherwise>AND 1 = 0</otherwise>
+                </choose>
+            </if>
         </where>
     </select>
 
@@ -21,6 +32,17 @@
             <if test="from != null">AND w.assigned_at &gt;= #{from}</if>
             <if test="to != null">AND w.assigned_at &lt; #{to}</if>
             <if test="status != null and status != ''">AND w.status = #{status}</if>
+            <if test="operatorIds != null">
+                <choose>
+                    <when test="operatorIds.size() > 0">
+                        AND a.station_id_snapshot IN (
+                            SELECT s.id FROM station s WHERE s.operator_id IN
+                            <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                        )
+                    </when>
+                    <otherwise>AND 1 = 0</otherwise>
+                </choose>
+            </if>
         </where>
     </select>
 </mapper>

@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  * addFilters=false 关闭 Security，登录与 RBAC 由 D 提供。
  */
 @SpringBootTest
+@EnabledIfSystemProperty(named = "monitoring.mysql.tests", matches = "true")
 @AutoConfigureMockMvc(addFilters = false)
 @Transactional
 class MonitoringApiTest {
@@ -34,7 +36,8 @@ class MonitoringApiTest {
 
     private static String env(String key, String fallback) {
         String value = System.getenv(key);
-        return value == null || value.isBlank() ? fallback : value;
+        // 只有"未设置"才回落默认值；显式置空（如 root 无密码）保持原样
+        return value == null ? fallback : value;
     }
 
     private static final long ACCOUNT_ID = 41L;
@@ -63,7 +66,7 @@ class MonitoringApiTest {
     @org.junit.jupiter.api.BeforeEach
     void alignTimeline() {
         stubActor(ACCOUNT_ID);
-        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        java.time.LocalDateTime now = com.evcharging.common.TimeSupport.toDatabase(java.time.Instant.now());
         jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ? "
                 + "WHERE id BETWEEN 11 AND 20", now.minusHours(3), now.minusHours(2));
         jdbc.update("UPDATE maintenance_work_order SET assigned_at = ?, accepted_at = NULL, "
@@ -207,8 +210,8 @@ class MonitoringApiTest {
     void readingsAcceptGunFilterAndIsoTime() throws Exception {
         mvc.perform(get("/api/monitor-readings")
                         .param("pileId", "1")
-                        .param("from", "2026-12-01T00:00:00")
-                        .param("to", "2026-12-05T00:00:00"))
+                        .param("from", "2026-12-01T00:00:00+08:00")
+                        .param("to", "2026-12-05T00:00:00+08:00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").isString());
     }
@@ -217,7 +220,7 @@ class MonitoringApiTest {
     void ingestReadingReturns201() throws Exception {
         mvc.perform(post("/api/monitor-readings")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"pileId\":1,\"collectedAt\":\"2027-03-01T02:00:00\","
+                        .content("{\"pileId\":1,\"collectedAt\":\"2027-03-01T02:00:00+08:00\","
                                 + "\"outputVoltageV\":\"400.00\",\"powerKw\":\"20.00\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.pileId").value("1"));
@@ -234,8 +237,8 @@ class MonitoringApiTest {
     @Test
     void summaryReturnsSixCounters() throws Exception {
         mvc.perform(get("/api/monitoring/summary")
-                        .param("from", "2026-11-01T00:00:00")
-                        .param("to", "2026-12-31T00:00:00"))
+                        .param("from", "2026-11-01T00:00:00+08:00")
+                        .param("to", "2026-12-31T00:00:00+08:00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.alarmCount").value("20"))
                 .andExpect(jsonPath("$.data.openAlarmCount").value("10"))

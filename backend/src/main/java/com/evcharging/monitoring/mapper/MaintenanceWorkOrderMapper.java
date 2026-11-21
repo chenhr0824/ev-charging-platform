@@ -19,12 +19,14 @@ public interface MaintenanceWorkOrderMapper {
     List<MaintenanceWorkOrder> findPage(@Param("alarmId") Long alarmId,
                                         @Param("assigneeAccountId") Long assigneeAccountId,
                                         @Param("status") String status,
+                                          @Param("operatorIds") List<Long> operatorIds,
                                         @Param("offset") int offset,
                                         @Param("limit") int limit);
 
     long count(@Param("alarmId") Long alarmId,
                @Param("assigneeAccountId") Long assigneeAccountId,
-               @Param("status") String status);
+                 @Param("status") String status,
+                 @Param("operatorIds") List<Long> operatorIds);
 
     /**
      * 按状态流转更新工单，同时写对应时间节点。

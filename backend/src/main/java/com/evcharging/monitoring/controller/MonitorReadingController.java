@@ -1,5 +1,6 @@
 package com.evcharging.monitoring.controller;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.common.ApiResponse;
 import com.evcharging.membership.dto.CurrentActor;
 import com.evcharging.membership.service.facade.IdentityFacade;
@@ -8,6 +9,7 @@ import com.evcharging.monitoring.dto.ReadingIngestRequest;
 import com.evcharging.monitoring.entity.MonitorReading;
 import com.evcharging.monitoring.service.MonitorReadingService;
 import jakarta.validation.Valid;
+import java.time.OffsetDateTime;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -40,18 +42,20 @@ public class MonitorReadingController {
     public ApiResponse<PageResult<MonitorReading>> page(
             @RequestParam Long pileId,
             @RequestParam(required = false) Long gunId,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            @RequestParam OffsetDateTime from,
+            @RequestParam OffsetDateTime to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int pageSize) {
-        require(READ);
-        return new ApiResponse<>("OK", "成功", readingService.page(pileId, gunId, from, to, page, pageSize));
+        CurrentActor actor = require(READ);
+        return new ApiResponse<>("OK", "成功", readingService.page(pileId, gunId,
+                    TimeSupport.toDatabase(from.toInstant()),
+                    TimeSupport.toDatabase(to.toInstant()), operatorScope(actor), page, pageSize));
     }
 
     @GetMapping("/latest")
     public ApiResponse<List<MonitorReading>> latest() {
-        require(READ);
-        return new ApiResponse<>("OK", "成功", readingService.latestAll());
+        CurrentActor actor = require(READ);
+        return new ApiResponse<>("OK", "成功", readingService.latestAll(operatorScope(actor)));
     }
 
     @PostMapping
@@ -60,6 +64,15 @@ public class MonitorReadingController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("OK", "采集已入库", readingService.ingest(request, actor)));
     }
+
+    /** 平台角色返回 null（全量）；运营商账号返回自己的范围。 */
+
+    private List<Long> operatorScope(CurrentActor actor) {
+
+        return actor.allOperators() ? null : actor.operatorIds();
+
+    }
+
 
     private CurrentActor require(String permission) {
         CurrentActor actor = identityFacade.currentActor();

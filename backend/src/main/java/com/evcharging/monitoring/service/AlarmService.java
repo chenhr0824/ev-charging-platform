@@ -1,13 +1,16 @@
 package com.evcharging.monitoring.service;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
 import com.evcharging.monitoring.entity.AlarmEvent;
 import com.evcharging.monitoring.entity.DeviceAlarm;
 import com.evcharging.monitoring.mapper.AlarmEventMapper;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 告警查询与确认响应。恢复与关闭由工单动作驱动。 */
@@ -23,13 +26,13 @@ public class AlarmService {
 
     public PageResult<DeviceAlarm> page(Long pileId, Long gunId, Long stationId, String status,
                                         String alarmLevel, LocalDateTime from, LocalDateTime to,
-                                        int page, int pageSize) {
+                                        List<Long> operatorIds, int page, int pageSize) {
         checkRange(from, to);
         int p = PageResult.normalizePage(page);
         int size = PageResult.normalizePageSize(pageSize);
-        long total = alarmMapper.count(pileId, gunId, stationId, status, alarmLevel, from, to);
+        long total = alarmMapper.count(pileId, gunId, stationId, status, alarmLevel, from, to, operatorIds);
         List<DeviceAlarm> items = alarmMapper.findPage(pileId, gunId, stationId, status, alarmLevel,
-                from, to, PageResult.offset(p, size), size);
+                from, to, operatorIds, PageResult.offset(p, size), size);
         return PageResult.of(items, total, p, size);
     }
 
@@ -41,8 +44,8 @@ public class AlarmService {
         return alarm;
     }
 
-    public List<DeviceAlarm> activeList() {
-        return alarmMapper.findActiveList();
+    public List<DeviceAlarm> activeList(List<Long> operatorIds) {
+        return alarmMapper.findActiveList(operatorIds);
     }
 
     public PageResult<AlarmEvent> events(Long alarmId, int page, int pageSize) {
@@ -57,9 +60,9 @@ public class AlarmService {
     }
 
     /** 确认响应：仅 OPEN 可确认，写首次响应时间。 */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public DeviceAlarm acknowledge(Long alarmId, Long actorAccountId, String comment) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         if (alarmMapper.acknowledge(alarmId, now) == 0) {
             DeviceAlarm existing = alarmMapper.findById(alarmId);
             if (existing == null) {
@@ -74,13 +77,13 @@ public class AlarmService {
     }
 
     /** 供工单派发与扫描任务复用的写事件入口。 */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void writeEvent(Long alarmId, String eventType, Long actorAccountId, String content) {
         AlarmEvent event = new AlarmEvent();
         event.setAlarmId(alarmId);
         event.setEventType(eventType);
         event.setActorAccountId(actorAccountId);
-        event.setEventAt(LocalDateTime.now());
+        event.setEventAt(TimeSupport.toDatabase(Instant.now()));
         event.setContent(content);
         eventMapper.insert(event);
     }

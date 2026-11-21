@@ -5,6 +5,7 @@ import com.evcharging.monitoring.entity.AlarmRule;
 import com.evcharging.monitoring.mapper.AlarmRuleMapper;
 import java.util.List;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 告警规则查询与创建。 */
@@ -26,7 +27,7 @@ public class AlarmRuleService {
                 total, p, size);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AlarmRule create(AlarmRule rule) {
         if (rule.getAlarmCode() == null || rule.getAlarmCode().isBlank()) {
             throw MonitoringException.invalid("alarmCode 不能为空");

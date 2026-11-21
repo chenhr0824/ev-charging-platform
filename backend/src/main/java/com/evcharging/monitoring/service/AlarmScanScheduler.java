@@ -1,5 +1,6 @@
 package com.evcharging.monitoring.service;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PileHeartbeat;
 import com.evcharging.monitoring.entity.AlarmRule;
 import com.evcharging.monitoring.entity.DeviceAlarm;
@@ -7,12 +8,14 @@ import com.evcharging.monitoring.mapper.AlarmRuleMapper;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
 import com.evcharging.monitoring.mapper.PileHeartbeatMapper;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -43,9 +46,9 @@ public class AlarmScanScheduler {
     }
 
     @Scheduled(fixedDelayString = "${monitoring.scan.overdue-interval-ms:30000}")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public int scanOverdue() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         List<DeviceAlarm> overdue = alarmMapper.findOverdue(now);
         int handled = 0;
         for (DeviceAlarm alarm : overdue) {
@@ -63,7 +66,7 @@ public class AlarmScanScheduler {
     }
 
     @Scheduled(fixedDelayString = "${monitoring.scan.offline-interval-ms:30000}")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public int scanOffline() {
         AlarmRule rule = ruleMapper.findOfflineRule();
         if (rule == null) {
@@ -71,7 +74,7 @@ public class AlarmScanScheduler {
         }
         int threshold = rule.getOfflineThresholdSeconds() == null
                 ? OFFLINE_THRESHOLD_SECONDS : rule.getOfflineThresholdSeconds();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         int created = 0;
 
         for (PileHeartbeat candidate : pileMapper.findMonitorable()) {
@@ -113,9 +116,9 @@ public class AlarmScanScheduler {
     }
 
     @Scheduled(fixedDelayString = "${monitoring.scan.recovery-interval-ms:60000}")
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public int scanRecovery() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         int recovered = 0;
         for (DeviceAlarm alarm : alarmMapper.findRecoveryDue(now)) {
             if (alarmMapper.markRecovered(alarm.getId(), alarm.getRecoveryCheckStartedAt(), now) > 0) {

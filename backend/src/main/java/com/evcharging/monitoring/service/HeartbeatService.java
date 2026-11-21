@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -24,7 +25,7 @@ public class HeartbeatService {
         this.assetFacade = assetFacade;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> record(Long pileId) {
         // 锁设备后重读，避免与离线扫描并发判断同一时刻的心跳
         PileHeartbeat pile = pileMapper.findForUpdate(pileId);

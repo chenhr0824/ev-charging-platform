@@ -3,13 +3,21 @@ package com.evcharging.monitoring;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.MaintenanceWorkOrder;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.MonitoringException;
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.WorkOrderService;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -22,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
  * 所有动作只允许受派人（或已配置的 ADMIN）执行。
  */
 @SpringBootTest
+@EnabledIfSystemProperty(named = "monitoring.mysql.tests", matches = "true")
 @Transactional
 class WorkOrderServiceTest {
     @DynamicPropertySource
@@ -35,7 +44,8 @@ class WorkOrderServiceTest {
 
     private static String env(String key, String fallback) {
         String value = System.getenv(key);
-        return value == null || value.isBlank() ? fallback : value;
+        // 只有"未设置"才回落默认值；显式置空（如 root 无密码）保持原样
+        return value == null ? fallback : value;
     }
 
     /** 受派人身份（工单 11-20 的 assignee 是 41）。 */
@@ -61,7 +71,7 @@ class WorkOrderServiceTest {
      */
     @org.junit.jupiter.api.BeforeEach
     void alignTimeline() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         // 统一数据里告警 11-20 是 OPEN 却已有 ASSIGNED 工单；测试按"已派单"语义置为 PROCESSING
         jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
                 + "status = 'PROCESSING', acknowledged_at = ?, recovery_check_started_at = NULL, "
@@ -197,7 +207,7 @@ class WorkOrderServiceTest {
 
     @Test
     void workOrderPageFiltersByStatus() {
-        PageResult<MaintenanceWorkOrder> page = workOrderService.page(null, null, "ASSIGNED", 1, 50);
+        PageResult<MaintenanceWorkOrder> page = workOrderService.page(null, null, "ASSIGNED", null, 1, 50);
         assertThat(page.items()).isNotEmpty();
         assertThat(page.items()).allMatch(w -> "ASSIGNED".equals(w.getStatus()));
     }

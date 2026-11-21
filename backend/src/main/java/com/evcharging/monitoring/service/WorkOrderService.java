@@ -1,5 +1,6 @@
 package com.evcharging.monitoring.service;
 
+import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
 import com.evcharging.monitoring.entity.DeviceAlarm;
 import com.evcharging.monitoring.entity.MaintenanceWorkOrder;
@@ -8,8 +9,11 @@ import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
 import com.evcharging.monitoring.mapper.MaintenanceWorkOrderMapper;
 import com.evcharging.monitoring.mapper.WorkOrderEventMapper;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -46,7 +50,7 @@ public class WorkOrderService {
     }
 
     /** 派单：告警可从 OPEN/ACKNOWLEDGED 进入 PROCESSING，同一告警只允许一张活动工单。 */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MaintenanceWorkOrder assign(Long alarmId, Long assigneeAccountId, Long actorAccountId) {
         DeviceAlarm alarm = alarmMapper.findById(alarmId);
         if (alarm == null) {
@@ -61,7 +65,7 @@ public class WorkOrderService {
         verifyDispatcher(actorAccountId);
         verifyAssigneeExists(assigneeAccountId);
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         MaintenanceWorkOrder order = new MaintenanceWorkOrder();
         order.setWorkOrderNo(nextWorkOrderNo(now));
         order.setAlarmId(alarmId);
@@ -95,11 +99,11 @@ public class WorkOrderService {
     }
 
     public PageResult<MaintenanceWorkOrder> page(Long alarmId, Long assigneeAccountId, String status,
-                                                 int page, int pageSize) {
+                                                 List<Long> operatorIds, int page, int pageSize) {
         int p = PageResult.normalizePage(page);
         int size = PageResult.normalizePageSize(pageSize);
-        long total = workOrderMapper.count(alarmId, assigneeAccountId, status);
-        return PageResult.of(workOrderMapper.findPage(alarmId, assigneeAccountId, status,
+        long total = workOrderMapper.count(alarmId, assigneeAccountId, status, operatorIds);
+        return PageResult.of(workOrderMapper.findPage(alarmId, assigneeAccountId, status, operatorIds,
                 PageResult.offset(p, size), size), total, p, size);
     }
 
@@ -113,19 +117,19 @@ public class WorkOrderService {
     }
 
     /** 接单：ASSIGNED → ACCEPTED，仅受派人或 ADMIN。 */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MaintenanceWorkOrder accept(Long workOrderId, Long actorAccountId, String comment) {
         return transit(workOrderId, actorAccountId, "ASSIGNED", "ACCEPTED", comment, null, null);
     }
 
     /** 到场：ACCEPTED → ARRIVED。 */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MaintenanceWorkOrder arrive(Long workOrderId, Long actorAccountId, String comment) {
         return transit(workOrderId, actorAccountId, "ACCEPTED", "ARRIVED", comment, null, null);
     }
 
     /** 修复完成：ARRIVED → REPAIRED，记录结果与更换件。 */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MaintenanceWorkOrder repair(Long workOrderId, Long actorAccountId,
                                        String repairResult, String replacedParts) {
         if (repairResult == null || repairResult.isBlank()) {
@@ -135,13 +139,13 @@ public class WorkOrderService {
     }
 
     /** 复核通过：REPAIRED → VERIFIED，同时给告警记录恢复观察起点。 */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MaintenanceWorkOrder verify(Long workOrderId, Long actorAccountId, String comment) {
         MaintenanceWorkOrder order = transit(workOrderId, actorAccountId, "REPAIRED", "VERIFIED",
                 comment, null, null);
         DeviceAlarm alarm = alarmMapper.findById(order.getAlarmId());
         if (alarm != null && "PROCESSING".equals(alarm.getStatus())) {
-            alarmMapper.startRecoveryCheck(alarm.getId(), LocalDateTime.now());
+            alarmMapper.startRecoveryCheck(alarm.getId(), TimeSupport.toDatabase(Instant.now()));
             alarmService.writeEvent(alarm.getId(), "RECOVERY_CHECK_STARTED", actorAccountId,
                     "工单复核通过，开始 " + alarm.getRecoveryCheckMinutes() + " 分钟恢复观察");
         }
@@ -152,7 +156,7 @@ public class WorkOrderService {
      * 关闭：VERIFIED → CLOSED。规范要求观察合格才关工单与告警，
      * 因此这里校验告警已进入观察期并已满 recoveryCheckMinutes。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MaintenanceWorkOrder close(Long workOrderId, com.evcharging.membership.dto.CurrentActor actor,
                                       String comment) {
         Long actorAccountId = actor.accountId();
@@ -167,7 +171,7 @@ public class WorkOrderService {
             if (alarm.getRecoveryCheckStartedAt() == null) {
                 throw MonitoringException.stateConflict("告警尚未开始恢复观察，不能关闭");
             }
-            long elapsed = Duration.between(alarm.getRecoveryCheckStartedAt(), LocalDateTime.now()).toMinutes();
+            long elapsed = Duration.between(alarm.getRecoveryCheckStartedAt(), TimeSupport.toDatabase(Instant.now())).toMinutes();
             int required = alarm.getRecoveryCheckMinutes() == null ? 0 : alarm.getRecoveryCheckMinutes();
             if (elapsed < required) {
                 throw MonitoringException.stateConflict(
@@ -175,7 +179,7 @@ public class WorkOrderService {
             }
         }
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         if (workOrderMapper.updateStatus(workOrderId, "VERIFIED", "CLOSED",
                 null, null, null, null, now, null, null) == 0) {
             throw MonitoringException.stateConflict("工单关闭失败，状态已变化");
@@ -201,7 +205,7 @@ public class WorkOrderService {
     }
 
     /** 取消：未关闭工单可取消，不动告警。事件类型用 REMARK，记录 toStatus=CANCELLED。 */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public MaintenanceWorkOrder cancel(Long workOrderId, Long actorAccountId, String reason) {
         MaintenanceWorkOrder order = detail(workOrderId);
         assertActor(order, actorAccountId);
@@ -228,7 +232,7 @@ public class WorkOrderService {
             throw MonitoringException.stateConflict(
                     "只允许从 " + expectStatus + " 流转到 " + targetStatus + "，当前状态：" + order.getStatus());
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         LocalDateTime accepted = "ACCEPTED".equals(targetStatus) ? now : null;
         LocalDateTime arrived = "ARRIVED".equals(targetStatus) ? now : null;
         LocalDateTime repaired = "REPAIRED".equals(targetStatus) ? now : null;
@@ -333,7 +337,7 @@ public class WorkOrderService {
         event.setFromStatus(from);
         event.setToStatus(to);
         event.setActorAccountId(actor);
-        event.setEventAt(LocalDateTime.now());
+        event.setEventAt(TimeSupport.toDatabase(Instant.now()));
         event.setContent(content);
         workOrderEventMapper.insert(event);
     }
