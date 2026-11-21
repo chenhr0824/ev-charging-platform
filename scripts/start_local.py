@@ -174,6 +174,11 @@ def start():
         for script in ("database/migrations/20261121_monitor_partitions.sql", "database/seed/upgrade_demo.sql"):
             run(cli + ["ev_charging"], input=(ROOT / script).read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
         partition_marker.touch()
+    location_marker = STATE / "demo-beijing-locations.ready"
+    if not location_marker.exists():
+        run(cli + ["ev_charging"], input=(ROOT / "database/seed/demo_station_locations.sql").read_bytes(),
+            env=db_env, stdout=subprocess.DEVNULL)
+        location_marker.touch()
     guns_marker = STATE / "all-demo-stations-three-guns.ready"
     if not guns_marker.exists():
         run(cli + ["ev_charging"], input=(ROOT / "database/seed/demo_station_guns.sql").read_bytes(),
