@@ -70,13 +70,25 @@ def start():
     os.chdir(ROOT)
     qa = ROOT.parents[1] / "tmp" / "ev-bootstrap-qa"
     env = os.environ.copy()
-    jdk = env.get("JAVA_HOME")
-    if not jdk:
-        jdk = next((str(p) for p in qa.glob("jdk-17*") if (p / "bin/java.exe").exists()), None)
-    if jdk:
-        env["JAVA_HOME"] = jdk
-        env["PATH"] = str(Path(jdk) / "bin") + os.pathsep + env["PATH"]
-    java = str(Path(jdk) / "bin/java.exe") if jdk else tool("java.exe")
+    candidates = []
+    if env.get("JAVA_HOME"):
+        candidates.append(Path(env["JAVA_HOME"].strip('"')))
+    candidates.extend(qa.glob("jdk-17*"))
+    if shutil.which("javac.exe"):
+        candidates.append(Path(shutil.which("javac.exe")).resolve().parents[1])
+    jdk = None
+    for candidate in candidates:
+        release = candidate / "release"
+        if ((candidate / "bin/javac.exe").is_file() and release.is_file()
+                and re.search(r'^JAVA_VERSION="17(?:[.+"-])', release.read_text(), re.MULTILINE)):
+            jdk = candidate.resolve()
+            break
+    if jdk is None:
+        raise RuntimeError("需要 JDK 17。请在当前 CMD 将 JAVA_HOME 设置为 JDK 17 的安装目录。")
+    env["JAVA_HOME"] = str(jdk)
+    env["PATH"] = str(jdk / "bin") + os.pathsep + env["PATH"]
+    java = str(jdk / "bin/java.exe")
+    print("本次启动使用 JDK 17:", jdk, flush=True)
     mvn = tool("mvn.cmd", (Path.home() / ".m2/wrapper/dists").glob("**/bin/mvn.cmd"))
     npm = tool("npm.cmd")
     server = tool("mysqld.exe")

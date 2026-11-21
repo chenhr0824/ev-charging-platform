@@ -100,7 +100,7 @@ python scripts/test_local_monitoring.py
 python scripts/test_local_settlement.py
 ```
 
-默认前端端口 5173，后端优先 8080，数据库端口 33319。前后端端口被占用时自动选择备选并打印地址。验收脚本从演示目录读取实际端口，监控工单脚本需要等待五分钟恢复观察。可以用 `EV_LOCAL_HOME`（英文路径）、`EV_LOCAL_DB_PORT`、`EV_LOCAL_API_PORT`、`EV_LOCAL_WEB_PORT` 指定目录或端口。日志与独立 MySQL 数据位于 `%LOCALAPPDATA%\EVChargingCourse`。MySQL 8.4 LTS 是团队目标版本。
+默认前端端口 5173，后端优先 8080，数据库端口 33319。前后端端口被占用时自动选择备选并打印地址。验收脚本从演示目录读取实际端口，监控工单脚本需要等待五分钟恢复观察。可以用 `EV_LOCAL_HOME`（英文路径）、`EV_LOCAL_DB_PORT`、`EV_LOCAL_API_PORT`、`EV_LOCAL_WEB_PORT` 指定目录或端口。日志与独立 MySQL 数据位于 `%LOCALAPPDATA%\EVChargingCourse`。当前本机验收使用 MySQL 8.0.44。
 
 电站地图从 `GET /api/stations` 读取当前账号可见场站，测试点使用高德坐标。可直接点“在高德地图查看此站”。要启用站内高德底图，请在 `frontend/.env.local` 设置 `VITE_AMAP_KEY` 和 `VITE_AMAP_SECURITY_CODE` 为本机开发使用的 Web 端 JS Key 和安全密钥，重启前端。无凭据或 SDK 加载失败时可用坐标图选站开充。
 
@@ -110,7 +110,7 @@ python scripts/test_local_settlement.py
 
 在仓库根目录打开两个终端。运行 `java -version`、`mvn -v`、`node -v`，确认 Maven 使用 JDK 17、Node 为 24。骨架固定 Spring Boot 3.5.16、MyBatis Starter 3.0.5；前端用 `package-lock.json` 锁定版本。
 
-1. **初始化本地数据库。** 启动本机 MySQL 8.4，用有建库权限的账号登录。在仓库根目录运行 `mysql -u root -p`，进入 MySQL 提示符后执行 `SOURCE database/init.sql`。脚本已整合 A–E 的 46 张基础表、跨模块外键和快照保护触发器，首次在空库执行，不是可反复运行的增量迁移脚本。随后按 [统一测试数据说明](docs/shared/统一测试数据说明.md) 导入 `database/seed/unified.sql` 并执行 `database/seed/verify_unified.sql`。为应用准备一个能访问该库的本地账号。
+1. **初始化本地数据库。** 启动本机 MySQL 8.0.44，用有建库权限的账号登录。在仓库根目录运行 `mysql -u root -p`，进入 MySQL 提示符后执行 `SOURCE database/init.sql`。脚本已整合 A–E 的 46 张基础表、跨模块外键和快照保护触发器，首次在空库执行，不是可反复运行的增量迁移脚本。随后按 [统一测试数据说明](docs/shared/统一测试数据说明.md) 导入 `database/seed/unified.sql` 并执行 `database/seed/verify_unified.sql`。为应用准备一个能访问该库的本地账号。
 2. **启动后端。** 在第一个 CMD 设置本机连接信息，替换示例中的用户名和密码后再执行。环境变量仅在当前窗口生效。
 
    ```cmd
@@ -147,7 +147,7 @@ python scripts/test_local_settlement.py
 - 车队账号只能管理自身车队；当前 ADMIN 的跨车队访问要求明确配置 `allOperators=true`。现有模型没有运营商到车队的授权映射，限制在部分运营商的 ADMIN 不能据此推导可管理的车队范围，需后续协调数据模型。
 - 零元订单直接完成结算并保留未用券，正金额订单按实际抵扣金额核销一次。
 
-真实 MySQL 集成测试仅在设置 `EV_TEST_MYSQL_URL` 时启用，并要求同时提供 `EV_TEST_MYSQL_USER`、`EV_TEST_MYSQL_PASSWORD`、`EV_TEST_MYSQL_DATADIR` 和 `EV_TEST_MYSQL_UUID`。测试会校验实例路径及 UUID 并修改测试数据，只能对按[统一测试数据说明](docs/shared/统一测试数据说明.md)初始化并导入 D 授权的独立临时 MySQL 8.4 实例运行；还需为测试进程设置与演示样例匹配的两个敏感字段密钥环境变量。未设置测试 URL 时这些 MySQL 测试会跳过。
+真实 MySQL 集成测试仅在设置 `EV_TEST_MYSQL_URL` 时启用，并要求同时提供 `EV_TEST_MYSQL_USER`、`EV_TEST_MYSQL_PASSWORD`、`EV_TEST_MYSQL_DATADIR` 和 `EV_TEST_MYSQL_UUID`。测试会校验实例路径及 UUID 并修改测试数据，只能对按[统一测试数据说明](docs/shared/统一测试数据说明.md)初始化并导入 D 授权的独立临时 MySQL 8.0.44 实例运行；还需为测试进程设置与演示样例匹配的两个敏感字段密钥环境变量。未设置测试 URL 时这些 MySQL 测试会跳过。
 
 ## 统一技术栈
 
@@ -160,7 +160,7 @@ python scripts/test_local_settlement.py
 | 后端框架 | Spring Boot 3.5.x | Apache-2.0，保持不变 |
 | 构建工具 | Apache Maven | Apache-2.0，保持不变 |
 | 数据访问 | MyBatis + XML Mapper | Apache-2.0，保持不变 |
-| 数据库 | MySQL Community Server 8.4 LTS | GPLv2；不要使用 MySQL Enterprise |
+| 数据库 | MySQL Community Server 8.0.44 | GPLv2；不要使用 MySQL Enterprise |
 | 前端 | Node.js 24 LTS + Vue 3 + Vite | 开源，保持不变 |
 | UI 与图表 | Element Plus + ECharts | MIT / Apache-2.0，保持不变 |
 | 路由与请求 | Vue Router + Axios | MIT，保持不变 |

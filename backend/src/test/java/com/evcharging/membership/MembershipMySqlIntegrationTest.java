@@ -76,7 +76,7 @@ class MembershipMySqlIntegrationTest {
         assertTrue(System.getenv("EV_TEST_MYSQL_URL").startsWith("jdbc:mysql://127.0.0.1:"));
         assertEquals(normalizePath(expectedDir), normalizePath(jdbc.queryForObject("SELECT @@datadir", String.class)));
         assertEquals(expectedUuid, jdbc.queryForObject("SELECT @@server_uuid", String.class));
-        assertTrue(jdbc.queryForObject("SELECT @@version", String.class).startsWith("8.4."));
+        assertTrue(jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0].equals("8.0.44"));
         assertEquals("ev_charging", jdbc.queryForObject("SELECT DATABASE()", String.class));
         assertEquals("+00:00", jdbc.queryForObject("SELECT @@session.time_zone", String.class));
     }
