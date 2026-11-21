@@ -151,17 +151,47 @@ public class ChargingOrderService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order stop(CurrentActor actor, long orderId, BillingRequests.StopOrder request) {
+        return finish(actor, orderId, request, false);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BillingViews.Order recordMeter(CurrentActor actor, long orderId, BillingRequests.MeterReading reading) {
+        access.requireBillingManage(actor);
+        ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
+        access.requireRead(actor, order);
+        LocalDateTime at = TimeSupport.toDatabase(reading.collectedAt().toInstant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
+        if (!"CHARGING".equals(order.status) || !at.isAfter(order.startTime)
+                || at.isAfter(TimeSupport.toDatabase(clock.instant()))
+                || reading.energyKwh().compareTo(order.energyKwh) < 0
+                || (order.lastMeterAt != null && (at.isBefore(order.lastMeterAt)
+                || (at.equals(order.lastMeterAt) && reading.energyKwh().compareTo(order.energyKwh) != 0)))) {
+            throw BusinessException.conflict("STATE_CONFLICT", "读数状态、电量或时间顺序无效");
+        }
+        order.lastMeterAt = at;
+        order.energyKwh = reading.energyKwh();
+        orderMapper.updateMeter(order);
+        return orderView(orderMapper.selectById(orderId));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BillingViews.Order disconnect(CurrentActor actor, long orderId) {
+        access.requireBillingManage(actor);
+        return finish(actor, orderId, null, true);
+    }
+
+    private BillingViews.Order finish(CurrentActor actor, long orderId, BillingRequests.StopOrder request,
+                                      boolean disconnected) {
         ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
         access.requireRead(actor, order);
         if (!"CHARGING".equals(order.status)) {
             throw BusinessException.conflict("STATE_CONFLICT", "只有充电中的订单可以结束");
         }
         Instant start = TimeSupport.toInstant(order.startTime);
-        Instant end = clock.instant();
+        Instant end = disconnected && order.lastMeterAt != null ? TimeSupport.toInstant(order.lastMeterAt) : clock.instant();
         if (!end.isAfter(start)) {
             end = start.plusMillis(1);
         }
-        BigDecimal energy = meter.readEndEnergy(order, end);
+        BigDecimal energy = order.lastMeterAt != null || disconnected ? order.energyKwh : meter.readEndEnergy(order, end);
         ChargingRuleService.PricingContext pricing =
                 ruleService.loadPricingContext(order.stationIdSnapshot, start, end);
         BillingCalculator.Result result = calculator.calculate(start, end, energy,
@@ -212,7 +242,7 @@ public class ChargingOrderService {
         }
         detailMapper.insertBatch(details);
 
-        order.status = payable.signum() == 0 ? "PAID" : "PENDING_PAYMENT";
+        order.status = disconnected ? "REVIEWING" : (payable.signum() == 0 ? "PAID" : "PENDING_PAYMENT");
         order.totalAmount = result.totalAmount();
         order.discountAmount = discount;
         order.payableAmount = payable;

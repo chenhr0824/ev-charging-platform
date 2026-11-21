@@ -26,7 +26,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 工单动作。统一数据：工单 11-20 为 ASSIGNED，受派人 41，对应告警 11-20 为 OPEN。
+ * 工单动作。统一数据：工单 11-20 为 ASSIGNED，受派人 44，对应告警 11-20 为 OPEN。
  * 所有动作只允许受派人（或已配置的 ADMIN）执行。
  */
 @SpringBootTest
@@ -48,10 +48,10 @@ class WorkOrderServiceTest {
         return value == null ? fallback : value;
     }
 
-    /** 受派人身份（工单 11-20 的 assignee 是 41）。 */
+    /** 受派人身份（工单 11-20 的 assignee 是 44）。 */
     private static final com.evcharging.membership.dto.CurrentActor ACTOR =
             new com.evcharging.membership.dto.CurrentActor(
-                    41L, null, null,
+                    44L, null, null,
                     java.util.List.of("OPS"),
                     java.util.List.of("monitoring:read", "monitoring:manage"),
                     true, java.util.List.of());
@@ -85,7 +85,7 @@ class WorkOrderServiceTest {
 
     @Test
     void acceptMovesAssignedToAccepted() {
-        MaintenanceWorkOrder order = workOrderService.accept(11L, 41L, "已接单");
+        MaintenanceWorkOrder order = workOrderService.accept(11L, 44L, "已接单");
         assertThat(order.getStatus()).isEqualTo("ACCEPTED");
         assertThat(order.getAcceptedAt()).isNotNull();
     }
@@ -106,7 +106,7 @@ class WorkOrderServiceTest {
 
     @Test
     void arriveBeforeAcceptIsRejected() {
-        assertThatThrownBy(() -> workOrderService.arrive(11L, 41L, null))
+        assertThatThrownBy(() -> workOrderService.arrive(11L, 44L, null))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("STATE_CONFLICT");
     }
@@ -114,13 +114,13 @@ class WorkOrderServiceTest {
     @Test
     void fullLifecycleThroughVerify() {
         Long id = 12L;
-        assertThat(workOrderService.accept(id, 41L, null).getStatus()).isEqualTo("ACCEPTED");
-        assertThat(workOrderService.arrive(id, 41L, null).getArrivedAt()).isNotNull();
-        MaintenanceWorkOrder repaired = workOrderService.repair(id, 41L, "已更换风扇模块", "风扇 x1");
+        assertThat(workOrderService.accept(id, 44L, null).getStatus()).isEqualTo("ACCEPTED");
+        assertThat(workOrderService.arrive(id, 44L, null).getArrivedAt()).isNotNull();
+        MaintenanceWorkOrder repaired = workOrderService.repair(id, 44L, "已更换风扇模块", "风扇 x1");
         assertThat(repaired.getStatus()).isEqualTo("REPAIRED");
         assertThat(repaired.getRepairResult()).isEqualTo("已更换风扇模块");
 
-        MaintenanceWorkOrder verified = workOrderService.verify(id, 41L, "复核通过");
+        MaintenanceWorkOrder verified = workOrderService.verify(id, 44L, "复核通过");
         assertThat(verified.getStatus()).isEqualTo("VERIFIED");
 
         DeviceAlarm alarm = alarmMapper.findById(verified.getAlarmId());
@@ -129,9 +129,9 @@ class WorkOrderServiceTest {
 
     @Test
     void repairRequiresResult() {
-        workOrderService.accept(13L, 41L, null);
-        workOrderService.arrive(13L, 41L, null);
-        assertThatThrownBy(() -> workOrderService.repair(13L, 41L, "  ", null))
+        workOrderService.accept(13L, 44L, null);
+        workOrderService.arrive(13L, 44L, null);
+        assertThatThrownBy(() -> workOrderService.repair(13L, 44L, "  ", null))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("VALIDATION_ERROR");
     }
@@ -139,10 +139,10 @@ class WorkOrderServiceTest {
     @Test
     void closeBeforeObservationWindowIsRejected() {
         Long id = 14L;
-        workOrderService.accept(id, 41L, null);
-        workOrderService.arrive(id, 41L, null);
-        workOrderService.repair(id, 41L, "已修复", null);
-        workOrderService.verify(id, 41L, null);
+        workOrderService.accept(id, 44L, null);
+        workOrderService.arrive(id, 44L, null);
+        workOrderService.repair(id, 44L, "已修复", null);
+        workOrderService.verify(id, 44L, null);
         // 刚复核完，5 分钟观察期未满
         assertThatThrownBy(() -> workOrderService.close(id, ACTOR, null))
                 .isInstanceOf(MonitoringException.class)
@@ -152,7 +152,7 @@ class WorkOrderServiceTest {
     @Test
     void cancelKeepsAlarmUntouched() {
         DeviceAlarm before = alarmMapper.findById(11L);
-        MaintenanceWorkOrder cancelled = workOrderService.cancel(15L, 41L, "运维调整");
+        MaintenanceWorkOrder cancelled = workOrderService.cancel(15L, 44L, "运维调整");
         assertThat(cancelled.getStatus()).isEqualTo("CANCELLED");
         assertThat(cancelled.getActiveAlarmId()).isNull();
 
@@ -162,21 +162,21 @@ class WorkOrderServiceTest {
 
     @Test
     void cancelRequiresReason() {
-        assertThatThrownBy(() -> workOrderService.cancel(16L, 41L, "  "))
+        assertThatThrownBy(() -> workOrderService.cancel(16L, 44L, "  "))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("VALIDATION_ERROR");
     }
 
     @Test
     void assignRejectsAlarmThatAlreadyHasActiveOrder() {
-        assertThatThrownBy(() -> workOrderService.assign(11L, 41L, 43L))
+        assertThatThrownBy(() -> workOrderService.assign(11L, 44L, 43L))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("ACTIVE_WORK_ORDER_EXISTS");
     }
 
     @Test
     void assignRejectsClosedAlarm() {
-        assertThatThrownBy(() -> workOrderService.assign(1L, 41L, 43L))
+        assertThatThrownBy(() -> workOrderService.assign(1L, 44L, 43L))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("STATE_CONFLICT");
     }
@@ -184,22 +184,22 @@ class WorkOrderServiceTest {
     @Test
     void assignRequiresOpsOrAdminDispatcher() {
         // 先取消现有工单，释放活动唯一键，让告警 19 可以再次派单
-        workOrderService.cancel(19L, 41L, "释放用于派单测试");
+        workOrderService.cancel(19L, 44L, "释放用于派单测试");
 
         // 41 是 FINANCE_PLATFORM，没有 OPS/ADMIN，不能派单
-        assertThatThrownBy(() -> workOrderService.assign(19L, 41L, 41L))
+        assertThatThrownBy(() -> workOrderService.assign(19L, 44L, 41L))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("FORBIDDEN");
 
         // 43 是 OPS，可以派单
-        MaintenanceWorkOrder created = workOrderService.assign(19L, 41L, 43L);
+        MaintenanceWorkOrder created = workOrderService.assign(19L, 44L, 43L);
         assertThat(created.getStatus()).isEqualTo("ASSIGNED");
-        assertThat(created.getAssigneeAccountId()).isEqualTo(41L);
+        assertThat(created.getAssigneeAccountId()).isEqualTo(44L);
     }
 
     @Test
     void assignRejectsUnknownAssignee() {
-        workOrderService.cancel(20L, 41L, "释放用于派单测试");
+        workOrderService.cancel(20L, 44L, "释放用于派单测试");
         assertThatThrownBy(() -> workOrderService.assign(20L, 9999L, 43L))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("VALIDATION_ERROR");

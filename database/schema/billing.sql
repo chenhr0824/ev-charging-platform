@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS charging_order (
   quota_reserved_amount DECIMAL(12, 2)  NULL     COMMENT '额度预占上限（元）；无额度限制时为空',
   start_time            DATETIME(3)     NOT NULL COMMENT '充电开始时间（UTC）',
   end_time              DATETIME(3)     NULL     COMMENT '充电结束时间（UTC）；进行中为空',
+  last_meter_at         DATETIME(3) NULL COMMENT '最近可信电量的采集时间（UTC）',
   energy_kwh            DECIMAL(10, 3)  NOT NULL DEFAULT 0.000 COMMENT '订单总电量（kWh）',
   start_soc             DECIMAL(5, 2)   NULL     COMMENT '起始SOC（%）',
   end_soc               DECIMAL(5, 2)   NULL     COMMENT '结束SOC（%）',

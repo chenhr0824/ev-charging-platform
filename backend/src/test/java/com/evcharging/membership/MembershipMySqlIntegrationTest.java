@@ -94,7 +94,7 @@ class MembershipMySqlIntegrationTest {
         mvc.perform(get("/api/me/profile").session(owner.session())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value("1"));
         mvc.perform(get("/api/me/vehicles").session(owner.session())).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").isNumber());
+                .andExpect(jsonPath("$.data.total").value("1"));
         mvc.perform(get("/api/roles").session(owner.session())).andExpect(status().isForbidden());
         mvc.perform(get("/api/fleets/2").session(fleet.session())).andExpect(status().isForbidden());
         mvc.perform(get("/api/roles").session(admin.session())).andExpect(status().isOk());
@@ -369,11 +369,14 @@ class MembershipMySqlIntegrationTest {
         preview = mvc.perform(get("/api/me/coupons").session(ownerSession.session()).param("stationId", "1")
                 .param("orderAmount", "0.00")).andExpect(status().isOk()).andReturn();
         assertTrue(coupon(preview.getResponse().getContentAsString(StandardCharsets.UTF_8), issue).path("eligible").asBoolean());
-        var zeroConflict = assertThrows(BusinessException.class, () -> tx().execute(status -> {
+        var zero = tx().execute(status -> {
             lockCouponContext(order);
             return member.redeemCoupon(1L, order, 1L, issue, money("0.00"), now, owner(1));
-        }));
-        assertEquals("STATE_CONFLICT", zeroConflict.code());
+        });
+        assertNotNull(zero);
+        assertEquals(money("0.00"), zero.discountAmount());
+        assertNull(zero.redemptionId());
+        assertEquals(0L, id("SELECT COUNT(*) FROM coupon_redemption WHERE issue_id=?", issue));
         jdbc.update("UPDATE coupon_issue SET threshold_snapshot=20.00 WHERE id=?", issue);
         assertEquals("COUPON_UNAVAILABLE", assertThrows(BusinessException.class, () ->
                 redeem(order, issue, now.plusSeconds(7200), owner(1))).code());
