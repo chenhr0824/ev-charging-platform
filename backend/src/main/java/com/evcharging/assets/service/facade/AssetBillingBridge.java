@@ -1,5 +1,6 @@
 package com.evcharging.assets.service.facade;
 
+import com.evcharging.assets.dto.DeviceContext;
 import com.evcharging.assets.security.AssetActor;
 import com.evcharging.assets.service.AssetException;
 import com.evcharging.billing.integration.AssetPort;
@@ -16,6 +17,11 @@ public class AssetBillingBridge implements AssetPort {
 
     public AssetBillingBridge(AssetFacade assets) {
         this.assets = assets;
+    }
+
+    /** Locks the device in the caller's transaction before B locks an order row. */
+    public DeviceContext lockDeviceContext(long pileId, Long gunId) {
+        return assets.lockDeviceContext(pileId, gunId);
     }
 
     public AssetPort.GunContext claimGun(long gunId, String sourceEventId, CurrentActor actor) {

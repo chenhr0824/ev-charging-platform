@@ -2,7 +2,8 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.evcharging.assets.mapper.AssetStateMapper">
     <select id="lockGuns" resultType="map" useCache="false" flushCache="true">
-        SELECT * FROM charging_gun WHERE pile_id = #{pileId} ORDER BY id FOR UPDATE
+        SELECT * FROM charging_gun FORCE INDEX (idx_gun_pile_id)
+        WHERE pile_id = #{pileId} ORDER BY id FOR UPDATE
     </select>
     <select id="activeAlarms" resultType="map" useCache="false" flushCache="true">
         SELECT gun_id, alarm_code, alarm_level FROM device_alarm

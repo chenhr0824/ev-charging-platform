@@ -52,6 +52,15 @@ BEGIN
         CREATE INDEX idx_gun_pile_status_id ON charging_gun(pile_id, status, id);
     END IF;
 
+    -- The locking query reads this index in gun ID order without a filesort.
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'charging_gun'
+          AND index_name = 'idx_gun_pile_id'
+    ) THEN
+        CREATE INDEX idx_gun_pile_id ON charging_gun(pile_id, id);
+    END IF;
+
     IF NOT EXISTS (
         SELECT 1 FROM information_schema.statistics
         WHERE table_schema = DATABASE() AND table_name = 'charging_pile'
