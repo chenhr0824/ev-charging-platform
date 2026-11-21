@@ -93,14 +93,8 @@ async function submit() {
         </svg>
       </div>
 
-      <div class="login-tag">会员与能源运营，<em>一笔一账</em>清晰可溯。</div>
-      <p class="login-lede">会员档案、车辆绑定、钱包流水与优惠券核销统一管理；余额与额度实时核算，券规则快照防重复核销。</p>
-      <div class="login-status">
-        <span class="lamp"><i />会话服务端管理</span>
-        <span class="lamp"><i />敏感字段加密脱敏</span>
-        <span class="lamp"><i />角色权限分级</span>
-      </div>
-      <div class="login-foot">数据库课程设计 · D 用户与会员运营 · 演示库</div>
+      <div class="login-tag">新能源汽车充电服务</div>
+      <p class="login-lede">查询电站、启动充电，查看订单、余额与发票。</p>
     </div>
 
     <div class="login-panel">
@@ -123,12 +117,16 @@ async function submit() {
             {{ pending ? '登录中…' : '登录' }}
           </button>
         </form>
+        <RouterLink to="/register">注册车主账号</RouterLink>
         <div class="login-demo">
           演示账号（统一密码 <b class="mono">Demo123!</b>）：
           <button class="link-btn" type="button" @click="fill('demo_owner_01')">demo_owner_01</button>（车主）·
           <button class="link-btn" type="button" @click="fill('demo_fleet_01')">demo_fleet_01</button>（车队）·
-          <button class="link-btn" type="button" @click="fill('demo_staff_04')">demo_staff_04</button>（管理员）。<br />
-          仅用于隔离演示库，需导入 <b class="mono">membership_rbac.sql</b> 并以 demo profile 启动后端；数据为虚构样例，充值为模拟入账。
+          <button class="link-btn" type="button" @click="fill('demo_staff_04')">demo_staff_04</button>（管理员）·
+          <button class="link-btn" type="button" @click="fill('demo_staff_03')">运维</button> ·
+          <button class="link-btn" type="button" @click="fill('demo_staff_01')">平台财务</button> ·
+          <button class="link-btn" type="button" @click="fill('demo_staff_02')">运营商财务</button><br />
+          演示账号使用虚构数据。
         </div>
       </div>
     </div>

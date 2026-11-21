@@ -36,3 +36,6 @@ export const getPermissions = (params = {}) => http.get('/permissions', { params
 export const updateAccountRoles = (accountId, roleIds) =>
   http.patch('/accounts/' + encodeURIComponent(accountId) + '/roles', { roleIds })
 export const updateRolePermissions = (roleId, permissionIds) => http.patch(rolePath(roleId) + '/permissions', { permissionIds })
+
+export const getAccountRoles = id => http.get('/accounts/' + encodeURIComponent(id) + '/roles')
+export const getRolePermissions = id => http.get(rolePath(id) + '/permissions')

@@ -26,8 +26,8 @@ public class ChargingRuleController {
     }
 
     @GetMapping("/api/charging-time-periods")
-    public ApiResponse<List<BillingViews.TimePeriod>> timePeriods() {
-        return new ApiResponse<>("OK", "成功", ruleService.timePeriods());
+    public ApiResponse<List<BillingViews.TimePeriod>> timePeriods(@RequestParam(required = false) Long stationId) {
+        return new ApiResponse<>("OK", "成功", ruleService.timePeriods(stationId));
     }
 
     @GetMapping("/api/charging-rules")

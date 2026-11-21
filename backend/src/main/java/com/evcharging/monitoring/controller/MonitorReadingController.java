@@ -31,9 +31,11 @@ public class MonitorReadingController {
 
     private final MonitorReadingService readingService;
     private final IdentityFacade identityFacade;
+    private final com.evcharging.monitoring.mapper.MonitoringScopeMapper scope;
 
     public MonitorReadingController(MonitorReadingService readingService,
-                                    IdentityFacade identityFacade) {
+                                    IdentityFacade identityFacade, com.evcharging.monitoring.mapper.MonitoringScopeMapper scope) {
+        this.scope = scope;
         this.readingService = readingService;
         this.identityFacade = identityFacade;
     }
@@ -61,6 +63,9 @@ public class MonitorReadingController {
     @PostMapping
     public ResponseEntity<ApiResponse<MonitorReading>> ingest(@Valid @RequestBody ReadingIngestRequest request) {
         CurrentActor actor = require(MANAGE);
+        Long operator = scope.findPileOperator(request.pileId());
+        if (operator == null) throw com.evcharging.common.BusinessException.notFound("充电桩不存在");
+        identityFacade.requirePermission(actor, MANAGE, operator);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("OK", "采集已入库", readingService.ingest(request, actor)));
     }

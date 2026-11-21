@@ -65,7 +65,7 @@ public class AlarmScanScheduler {
         return handled;
     }
 
-    @Scheduled(fixedDelayString = "${monitoring.scan.offline-interval-ms:30000}")
+    @Scheduled(initialDelayString = "${monitoring.scan.offline-start-delay-ms:0}", fixedDelayString = "${monitoring.scan.offline-interval-ms:30000}")
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public int scanOffline() {
         AlarmRule rule = ruleMapper.findOfflineRule();

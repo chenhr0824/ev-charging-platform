@@ -8,7 +8,8 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/connection', name: 'connection', component: ConnectionView, meta: { public: true, title: '开发联调' } },
-    ...Object.values(moduleRoutes).flat()
+    ...Object.values(moduleRoutes).flat(),
+    { path: '/:pathMatch(.*)*', name: 'not-found', component: () => import('../views/NotFound.vue'), meta: { public: true, title: '页面不存在' } }
   ]
 })
 
@@ -17,7 +18,7 @@ router.beforeEach(async (to) => {
   if (to.name === 'login' && currentActor) return signedInDestination(router, to.query.redirect)
   if (to.meta.public) return true
   if (!currentActor) return { name: 'login', query: { redirect: to.fullPath } }
-  if (to.meta.permission && !currentActor.permissions.includes(to.meta.permission)) {
+  if (to.meta.permission && !(to.meta.anyPermissions ?? [to.meta.permission]).some(p => currentActor.permissions.includes(p))) {
     return { name: 'forbidden' }
   }
 })

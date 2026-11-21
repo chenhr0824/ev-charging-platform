@@ -21,6 +21,7 @@ public record CouponActivity(
         @JsonFormat(shape = JsonFormat.Shape.STRING) Instant validTo,
         int totalQuota,
         int issuedCount,
+        int redeemedCount,
         String redeemRule,
         String status,
         @JsonSerialize(using = ToStringSerializer.class) Long createdByAccountId,

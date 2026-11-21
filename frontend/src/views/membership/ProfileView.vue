@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import AppIcon from '../../components/AppIcon.vue'
 import StateBlock from '../../components/StateBlock.vue'
+import http from '../../api/http'
 import { getProfile, updateProfile } from '../../api/membership.js'
 import { useResource } from '../../composables/useResource.js'
 import { payload } from '../../utils/api.js'
@@ -11,6 +12,9 @@ import { dateTime, money } from '../../utils/format.js'
 import { showToast } from '../../composables/useToast.js'
 
 const { data: profile, loading, error, load } = useResource(() => getProfile().then(payload))
+const legalName = ref('')
+const feedback = ref('')
+const pendingAction = ref(false)
 const phone = ref('')
 const saving = ref(false)
 const formError = ref('')
@@ -44,10 +48,29 @@ async function save() {
   }
 }
 
+async function onboarding(path, body) {
+  pendingAction.value = true
+  try {
+    await http.post('/me/' + path, body)
+    feedback.value = path === 'identity' ? '已提交人工核验' : '新人券已领取，可在我的优惠券查看'
+    legalName.value = ''
+    await load()
+  } catch (e) { feedback.value = errorMessage(e) }
+  finally { pendingAction.value = false }
+}
 onMounted(load)
 </script>
 
 <template>
+  <section v-if="profile" class="panel">
+    <form v-if="['UNVERIFIED','REJECTED'].includes(profile.realNameStatus)" @submit.prevent="onboarding('identity', {legalName})">
+      <label>实名申请 <input v-model="legalName" required maxlength="60" placeholder="姓名"></label>
+      <button class="btn" :disabled="pendingAction">提交人工核验</button>
+    </form>
+    <p v-else-if="profile.realNameStatus === 'PENDING'">已提交，等待工作人员核验。</p>
+    <button v-else class="btn" :disabled="pendingAction" @click="onboarding('welcome-coupon', {})">绑定车辆后领取新人券</button>
+    <p role="status">{{ feedback }}</p>
+  </section>
   <div class="page-head">
     <div>
       <h1>会员资料</h1>

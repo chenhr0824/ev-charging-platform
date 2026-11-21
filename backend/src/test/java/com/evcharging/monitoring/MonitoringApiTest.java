@@ -95,10 +95,10 @@ class MonitoringApiTest {
 
     @Test
     void listAlarmsFiltersByStatus() throws Exception {
-        mvc.perform(get("/api/alarms").param("status", "OPEN").param("pageSize", "50"))
+        mvc.perform(get("/api/alarms").param("status", "PROCESSING").param("pageSize", "50"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").value("10"))
-                .andExpect(jsonPath("$.data.items[0].status").value("OPEN"));
+                .andExpect(jsonPath("$.data.items[0].status").value("PROCESSING"));
     }
 
     @Test
@@ -107,7 +107,7 @@ class MonitoringApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value("11"))
                 .andExpect(jsonPath("$.data.alarmCode").value("TEMP_HIGH_11"))
-                .andExpect(jsonPath("$.data.status").value("OPEN"))
+                .andExpect(jsonPath("$.data.status").value("PROCESSING"))
                 .andExpect(jsonPath("$.data.activeAlarmKey").doesNotExist())
                 .andExpect(jsonPath("$.data.createdAt").doesNotExist());
     }
@@ -129,6 +129,7 @@ class MonitoringApiTest {
 
     @Test
     void acknowledgeUsesCommentBody() throws Exception {
+        jdbc.update("UPDATE device_alarm SET status='OPEN', acknowledged_at=NULL WHERE id=?", 11);
         mvc.perform(post("/api/alarms/11/acknowledge")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"comment\":\"HTTP 确认\"}"))
@@ -138,6 +139,7 @@ class MonitoringApiTest {
 
     @Test
     void acknowledgeTwiceReturns409StateConflict() throws Exception {
+        jdbc.update("UPDATE device_alarm SET status='OPEN', acknowledged_at=NULL WHERE id=?", 12);
         String body = "{\"comment\":\"第一次\"}";
         mvc.perform(post("/api/alarms/12/acknowledge").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isOk());

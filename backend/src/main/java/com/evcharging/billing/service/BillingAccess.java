@@ -41,7 +41,7 @@ public class BillingAccess {
         }
         requireOrdersSelf(actor);
         if (actor.memberUserId() == null) {
-            throw BusinessException.forbidden("当前账号没有会员身份");
+            throw BusinessException.forbidden("MEMBER_REQUIRED", "当前账号没有会员身份");
         }
         return actor.memberUserId();
     }

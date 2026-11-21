@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest(properties={"spring.datasource.url=${assets.test.url}",
-        "spring.datasource.username=root","spring.datasource.password="})
+        "spring.datasource.username=root","spring.datasource.password=${EV_ASSET_TEST_PASSWORD:}"})
 @AutoConfigureMockMvc
 @ActiveProfiles("demo")
 @EnabledIfSystemProperty(named="assets.mysql.tests",matches="true")

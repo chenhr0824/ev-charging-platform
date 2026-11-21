@@ -1,4 +1,5 @@
 <script setup>
+import { businessLabel } from '../../utils/labels'
 import { ref, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import http from '../../api/http'
@@ -71,7 +72,7 @@ function paginate(n){page.value=n;load()}
 <button :disabled="busy">生成月结单</button></template>
 </form>
 <template v-if="id">
-<p v-if="header">{{header.period}} · {{header.status}} · 应结 ¥{{header.payableAmount}} · 版本 {{header.versionNo}}</p>
+<p v-if="header">{{header.period}} · {{businessLabel(header.status)}} · 应结 ¥{{header.payableAmount}} · 版本 {{header.versionNo}}</p>
 <button v-if="can('settlement:prepare') && header && ['DRAFT','REJECTED','RECONCILING'].includes(header.status)" :disabled="busy" @click="action('/settlements/'+id+'/reconcile',{})">重新对账</button>
 <button v-if="can('settlement:prepare') && header?.status==='RECONCILING'" :disabled="busy" @click="action('/settlements/'+id+'/submit',{expectedVersionNo:header.versionNo})">冻结并送审</button>
 <form v-if="header?.status==='PENDING_CONFIRMATION' && parties.length" @submit.prevent="action('/settlements/'+id+'/confirmations',{versionNo:header.versionNo,party,decision,comment})">
@@ -97,7 +98,7 @@ function paginate(n){page.value=n;load()}
 <InvoiceActions v-if="!bills || (id && tab==='invoices' && can('invoice:manage'))" :key="route.path" :mode="bills?'settlement':own?'self':'manage'" :rows="rows" :settlement="header" @refresh="load" @error="error=$event" />
 <p v-if="error" role="alert">{{error}} <button @click="load">重新加载</button></p>
 <div class="scroll"><table><thead><tr><th v-for="(label,key) in columns" :key="key">{{label}}</th></tr></thead>
-<tbody><tr v-for="row in rows" :key="row.id"><td v-for="(_,key) in columns" :key="key"><RouterLink v-if="key==='id' && bills && !id" :to="'/settlements/'+row.id">{{row.id}}</RouterLink><button v-else-if="id && tab==='versions' && key==='versionNo'" @click="showVersion(row.versionNo)">查看第 {{row.versionNo}} 版</button><template v-else-if="key==='needsReversal'">{{Number(row[key])?'是':'否'}}</template><template v-else>{{row[key] ?? '—'}}</template></td></tr></tbody></table></div>
+<tbody><tr v-for="row in rows" :key="row.id"><td v-for="(_,key) in columns" :key="key"><RouterLink v-if="key==='id' && bills && !id" :to="'/settlements/'+row.id">{{row.id}}</RouterLink><button v-else-if="id && tab==='versions' && key==='versionNo'" @click="showVersion(row.versionNo)">查看第 {{row.versionNo}} 版</button><template v-else-if="key==='needsReversal'">{{Number(row[key])?'是':'否'}}</template><template v-else>{{['status','derivedStatus','kind','party','decision'].includes(key) ? businessLabel(row[key]) : (row[key] ?? '—')}}</template></td></tr></tbody></table></div>
 <details v-if="id && tab==='versions' && frozen" open><summary>送审快照</summary><pre>{{JSON.stringify(frozen,null,2)}}</pre></details>
 <p v-if="!error && !rows.length">暂无记录</p>
 <footer><button :disabled="page===1" @click="paginate(page-1)">上一页</button> 第 {{page}} 页，共 {{total}} 条 <button :disabled="page*20>=total" @click="paginate(page+1)">下一页</button></footer>

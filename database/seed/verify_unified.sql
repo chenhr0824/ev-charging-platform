@@ -38,7 +38,7 @@ SELECT 'pile_acceptance' AS table_name, COUNT(*) AS row_count, 20 AS minimum_row
 UNION ALL
 SELECT 'asset_change_request' AS table_name, COUNT(*) AS row_count, 20 AS minimum_rows FROM `asset_change_request`
 UNION ALL
-SELECT 'charging_time_period' AS table_name, COUNT(*) AS row_count, 3 AS minimum_rows FROM `charging_time_period`
+SELECT 'charging_time_period' AS table_name, COUNT(*) AS row_count, 20 AS minimum_rows FROM `charging_time_period`
 UNION ALL
 SELECT 'charging_rule' AS table_name, COUNT(*) AS row_count, 20 AS minimum_rows FROM `charging_rule`
 UNION ALL
@@ -85,6 +85,14 @@ UNION ALL
 SELECT 'settlement_invoice' AS table_name, COUNT(*) AS row_count, 20 AS minimum_rows FROM `settlement_invoice`
 UNION ALL
 SELECT 'customer_invoice_record' AS table_name, COUNT(*) AS row_count, 20 AS minimum_rows FROM `customer_invoice_record`
+UNION ALL
+SELECT 'settlement_action_log', COUNT(*), 20 FROM settlement_action_log
+UNION ALL
+SELECT 'settlement_line_source', COUNT(*), 20 FROM settlement_line_source
+UNION ALL
+SELECT 'asset_event_receipt', COUNT(*), 20 FROM asset_event_receipt
+UNION ALL
+SELECT 'asset_change_applied_snapshot', COUNT(*), 20 FROM asset_change_applied_snapshot
 ) AS seed_counts ORDER BY table_name;
 
 SELECT '订单计费明细电量或金额不符' AS check_name, COUNT(*) AS violation_count FROM (SELECT o.id FROM charging_order o JOIN (SELECT order_id,SUM(energy_kwh) energy,SUM(total_amount) total FROM order_billing_detail GROUP BY order_id) d ON d.order_id=o.id WHERE o.energy_kwh<>d.energy OR o.total_amount<>d.total) AS violations;

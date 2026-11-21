@@ -1,5 +1,5 @@
 -- Install after database/init.sql and the A migrations.
-USE ev_charging;
+-- Select the target database before installing these objects.
 
 -- Aggregate at each device grain before joining to the station.
 CREATE OR REPLACE SQL SECURITY INVOKER VIEW v_station_facility_status AS

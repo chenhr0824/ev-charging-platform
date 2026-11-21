@@ -6,7 +6,7 @@
         <div class="card-header">
           <div>
             <h2>账单汇总</h2>
-            <p class="subtitle">按开始时间统计订单电量、应收、实收与退款，车主仅统计本人订单</p>
+            <p class="subtitle">车主可查看本人的订单与收退款汇总</p>
           </div>
         </div>
       </template>
@@ -66,7 +66,7 @@
       </div>
 
       <p class="hint">
-        口径：订单按结束时间统计；净收 = 成功支付 − 成功退款。
+        电量和应收按停充时间，收款按支付成功时间，退款按退款完成时间。净收为成功收款减成功退款。
       </p>
     </el-card>
   </section>

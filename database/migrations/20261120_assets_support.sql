@@ -1,5 +1,5 @@
 -- Install after database/init.sql and 20261119_assets_event_receipt.sql.
-USE ev_charging;
+-- Use the database selected by the caller.
 
 CREATE TABLE IF NOT EXISTS asset_change_applied_snapshot (
     request_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,

@@ -18,13 +18,15 @@
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS charging_time_period (
   id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '分时段定义ID',
+  station_id BIGINT UNSIGNED NOT NULL,
   time_type  VARCHAR(8)      NOT NULL COMMENT '时段代码：PEAK/ VALLEY/ FLAT',
   start_time TIME            NOT NULL COMMENT '每日开始时刻（Asia/Shanghai）',
   end_time   TIME            NOT NULL COMMENT '每日结束时刻（Asia/Shanghai）；跨午夜由业务拆分',
   updated_at DATETIME(3)     NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
                              ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间（UTC）',
   PRIMARY KEY (id),
-  UNIQUE KEY uk_charging_time_period_type (time_type),
+  UNIQUE KEY uk_charging_time_period_type (station_id,time_type),
+  CONSTRAINT fk_period_station FOREIGN KEY (station_id) REFERENCES station(id) ON DELETE CASCADE,
   CONSTRAINT chk_charging_time_period_type
     CHECK (time_type IN ('PEAK', 'VALLEY', 'FLAT')),
   CONSTRAINT chk_charging_time_period_range
@@ -52,8 +54,8 @@ CREATE TABLE IF NOT EXISTS charging_rule (
   UNIQUE KEY uk_charging_rule_station_type_from (station_id, time_type, effective_from),
   UNIQUE KEY uk_charging_rule_station_type_version (station_id, time_type, version_no),
   KEY idx_charging_rule_lookup (station_id, time_type, effective_from, effective_to),
-  CONSTRAINT fk_charging_rule_period FOREIGN KEY (time_type)
-    REFERENCES charging_time_period (time_type),
+  CONSTRAINT fk_charging_rule_period FOREIGN KEY (station_id,time_type)
+    REFERENCES charging_time_period (station_id,time_type),
   CONSTRAINT chk_charging_rule_time_type
     CHECK (time_type IN ('PEAK', 'VALLEY', 'FLAT')),
   CONSTRAINT chk_charging_rule_mode

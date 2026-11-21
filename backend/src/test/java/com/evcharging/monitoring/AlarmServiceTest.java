@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @EnabledIfSystemProperty(named = "monitoring.mysql.tests", matches = "true")
 @Transactional
 class AlarmServiceTest {
+    @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("TEST_DB_URL",
@@ -43,6 +44,7 @@ class AlarmServiceTest {
 
     @Test
     void acknowledgeMovesOpenAlarmToAcknowledged() {
+        jdbc.update("UPDATE device_alarm SET status='OPEN', acknowledged_at=NULL WHERE id=?", 11);
         DeviceAlarm updated = alarmService.acknowledge(11L, 41L, "测试确认");
         assertThat(updated.getStatus()).isEqualTo("ACKNOWLEDGED");
         assertThat(updated.getAcknowledgedAt()).isNotNull();
@@ -50,6 +52,7 @@ class AlarmServiceTest {
 
     @Test
     void acknowledgeTwiceIsRejected() {
+        jdbc.update("UPDATE device_alarm SET status='OPEN', acknowledged_at=NULL WHERE id=?", 12);
         alarmService.acknowledge(12L, 41L, "第一次");
         assertThatThrownBy(() -> alarmService.acknowledge(12L, 41L, "第二次"))
                 .isInstanceOf(MonitoringException.class)
@@ -79,9 +82,9 @@ class AlarmServiceTest {
 
     @Test
     void pageFiltersByStatusAndLevel() {
-        PageResult<DeviceAlarm> open = alarmService.page(null, null, null, "OPEN", null, null, null, null, 1, 50);
+        PageResult<DeviceAlarm> open = alarmService.page(null, null, null, "PROCESSING", null, null, null, null, 1, 50);
         assertThat(open.items()).isNotEmpty();
-        assertThat(open.items()).allMatch(a -> "OPEN".equals(a.getStatus()));
+        assertThat(open.items()).allMatch(a -> "PROCESSING".equals(a.getStatus()));
 
         PageResult<DeviceAlarm> major = alarmService.page(null, null, null, null, "MAJOR", null, null, null, 1, 50);
         assertThat(major.items()).allMatch(a -> "MAJOR".equals(a.getAlarmLevel()));

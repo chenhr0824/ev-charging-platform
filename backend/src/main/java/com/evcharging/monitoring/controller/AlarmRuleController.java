@@ -41,7 +41,9 @@ public class AlarmRuleController {
 
     @PostMapping
     public ResponseEntity<ApiResponse<AlarmRule>> create(@Valid @RequestBody AlarmRule rule) {
-        require(MANAGE);
+        if (!require(MANAGE).allOperators()) {
+            throw com.evcharging.common.BusinessException.forbidden("全平台告警规则需要平台管理权限");
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(new ApiResponse<>("OK", "规则已创建", ruleService.create(rule)));
     }

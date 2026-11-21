@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 调用方须先通过 IdentityFacade 校验权限和运营商范围。账号取自会话。 */
@@ -29,7 +30,7 @@ public class SettlementReviewService {
                 (rs, n) -> new Header(rs.getString(1), rs.getInt(2)), id);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public int submit(long id, int expectedVersion) {
         Header head = lock(id);
         if (head.version != expectedVersion) throw BusinessException.conflict("VERSION_CONFLICT","版本已更新，请刷新");
@@ -83,7 +84,7 @@ public class SettlementReviewService {
         return version;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void confirm(long id, int version, String party, String decision, String comment, long accountId) {
         if (party == null || decision == null || !List.of("PLATFORM","OPERATOR").contains(party) || !List.of("APPROVE","REJECT").contains(decision)
                 || ("REJECT".equals(decision) && (comment == null || comment.isBlank()))) {

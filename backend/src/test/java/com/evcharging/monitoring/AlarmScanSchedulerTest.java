@@ -104,7 +104,7 @@ class AlarmScanSchedulerTest {
         // 把告警 11 的响应截止推到过去，且保持未确认
         // chk_alarm_deadline 要求 deadline 晚于 occurred_at，两者一起前移
         jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
-                + "acknowledged_at = NULL WHERE id = 11",
+                + "status = 'OPEN', acknowledged_at = NULL WHERE id = 11",
                 TimeSupport.toDatabase(Instant.now()).minusHours(2), TimeSupport.toDatabase(Instant.now()).minusMinutes(5));
 
         int handled = scheduler.scanOverdue();
@@ -120,7 +120,7 @@ class AlarmScanSchedulerTest {
         // 规则 escalate_after_minutes=30：发生 20 分钟后即使超过响应截止也不升级
         LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
-                + "acknowledged_at = NULL, escalation_level = 0 WHERE id = 14",
+                + "status = 'OPEN', acknowledged_at = NULL, escalation_level = 0 WHERE id = 14",
                 now.minusMinutes(20), now.minusMinutes(10));
         scheduler.scanOverdue();
         assertThat(alarmMapper.findById(14L).getEscalationLevel()).isZero();
@@ -130,7 +130,7 @@ class AlarmScanSchedulerTest {
     void escalationFiresAfterEscalateWindow() {
         LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
-                + "acknowledged_at = NULL, escalation_level = 0 WHERE id = 15",
+                + "status = 'OPEN', acknowledged_at = NULL, escalation_level = 0 WHERE id = 15",
                 now.minusMinutes(40), now.minusMinutes(30));
         scheduler.scanOverdue();
         assertThat(alarmMapper.findById(15L).getEscalationLevel()).isGreaterThan(0);
@@ -141,7 +141,7 @@ class AlarmScanSchedulerTest {
         // 同一轮扫描之后立即再扫，不能因为 occurred_at 早已过期就把级别一路抬高
         LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         jdbc.update("UPDATE device_alarm SET occurred_at = ?, response_deadline = ?, "
-                + "acknowledged_at = NULL, escalation_level = 0, escalated_at = NULL WHERE id = 16",
+                + "status = 'OPEN', acknowledged_at = NULL, escalation_level = 0, escalated_at = NULL WHERE id = 16",
                 now.minusMinutes(40), now.minusMinutes(30));
         scheduler.scanOverdue();
         int afterFirst = alarmMapper.findById(16L).getEscalationLevel();

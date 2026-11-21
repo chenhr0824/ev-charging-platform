@@ -14,3 +14,4 @@ application-local.yaml
 # 设计与验收临时产物：不入库；截图作 PR 附件
 frontend/prototypes/
 frontend/screenshots/
+__pycache__/

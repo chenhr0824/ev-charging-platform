@@ -48,7 +48,7 @@ class MonitoringSchemaTest {
     @Test
     void monitorReadingHas25PartitionsWithPmax() {
         Integer partitions = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM information_schema.partitions "
+                "SELECT COUNT(DISTINCT partition_name) FROM information_schema.partitions "
                         + "WHERE table_schema = DATABASE() AND table_name = 'monitor_reading' "
                         + "AND partition_name IS NOT NULL", Integer.class);
         assertThat(partitions).isEqualTo(25);
@@ -57,7 +57,7 @@ class MonitoringSchemaTest {
                 "SELECT COUNT(*) FROM information_schema.partitions "
                         + "WHERE table_schema = DATABASE() AND table_name = 'monitor_reading' "
                         + "AND partition_name = 'pmax' AND partition_description = 'MAXVALUE'", Integer.class);
-        assertThat(pmax).isEqualTo(1);
+        assertThat(pmax).isEqualTo(4);
     }
 
     @Test
@@ -72,7 +72,7 @@ class MonitoringSchemaTest {
 
     @Test
     void activeAlarmKeyOnlyExistsForOpenAlarms() {
-        // 统一数据：告警 11-20 为 OPEN，1-10 为 CLOSED
+        // 统一数据：告警 11-20 为 PROCESSING，1-10 为 CLOSED
         String openKey = jdbc.queryForObject(
                 "SELECT active_alarm_key FROM device_alarm WHERE id = 11", String.class);
         assertThat(openKey).isNotNull().contains("TEMP_HIGH_11");

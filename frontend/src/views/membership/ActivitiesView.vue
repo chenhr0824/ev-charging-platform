@@ -1,4 +1,5 @@
 <script setup>
+import http from '../../api/http'
 import { computed, onMounted, reactive, ref } from 'vue'
 import AppIcon from '../../components/AppIcon.vue'
 import BaseDrawer from '../../components/BaseDrawer.vue'
@@ -188,6 +189,17 @@ async function submitStatus() {
 }
 
 const issueOpen = ref(false)
+const searchPrefix = ref('')
+const matches = ref([])
+async function findMembers() {
+  try { matches.value = (await http.get('/membership/member-search', { params: {prefix:searchPrefix.value} })).data.data }
+  catch (e) { issueError.value = e.response?.data?.message || e.message }
+}
+function selectMember(id) {
+  const ids = new Set(issueInput.value.split(/[,\s]+/).filter(Boolean))
+  ids.add(String(id))
+  issueInput.value = [...ids].join(',')
+}
 const issueTarget = ref(null)
 const issueInput = ref('')
 const issueError = ref('')
@@ -196,6 +208,8 @@ const issuing = ref(false)
 function openIssue(activity) {
   if (activity.status !== 'ACTIVE') return
   issueTarget.value = activity
+  searchPrefix.value = ''
+  matches.value = []
   issueInput.value = ''
   issueError.value = ''
   issueOpen.value = true
@@ -286,7 +300,7 @@ onMounted(loadPage)
               <td class="num mono">¥{{ money(activity.faceValue) }}</td>
               <td class="num mono">¥{{ money(activity.thresholdAmount) }}</td>
               <td class="mono cell-sub">{{ date(activity.validFrom) }} ~ {{ date(activity.validTo) }}</td>
-              <td class="num mono">{{ activity.issuedCount }} / {{ activity.totalQuota }}</td>
+              <td class="num mono">{{ activity.issuedCount }} / {{ activity.totalQuota }}<br />核销 {{ activity.redeemedCount }} 张（{{ activity.issuedCount ? (100 * activity.redeemedCount / activity.issuedCount).toFixed(1) : 0 }}%）</td>
               <td>
                 <span class="badge" :class="activityStatuses[activity.status]?.tone ?? 'b-neutral'">
                   {{ activityStatuses[activity.status]?.label ?? activity.status }}
@@ -424,7 +438,12 @@ onMounted(loadPage)
         活动 <b>{{ issueTarget?.activityName }}</b> · 已发 {{ issueTarget?.issuedCount }} / {{ issueTarget?.totalQuota }}
       </p>
       <div class="field">
-        <label for="issue-users">目标会员 userId（逗号或换行分隔，最多 100 人）</label>
+        <label>按账号前缀查找 <input v-model="searchPrefix" placeholder="会员登录账号"></label>
+          <button class="btn" type="button" @click="findMembers">查找会员</button>
+          <button v-for="member in matches" :key="member.id" type="button" class="chip" @click="selectMember(member.id)">
+            {{ member.username }} · #{{ member.id }} · {{ member.memberLevel }}
+          </button>
+          <label for="issue-users">目标会员 userId（逗号或换行分隔，最多 100 人）</label>
         <textarea id="issue-users" v-model="issueInput" class="control mono" rows="5" placeholder="如 1,2,3"
           data-autofocus />
       </div>

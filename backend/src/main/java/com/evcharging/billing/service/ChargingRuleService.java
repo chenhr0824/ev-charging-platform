@@ -19,6 +19,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -37,8 +38,8 @@ public class ChargingRuleService {
         this.access = access;
     }
 
-    public List<BillingViews.TimePeriod> timePeriods() {
-        return ruleMapper.selectTimePeriods().stream()
+    public List<BillingViews.TimePeriod> timePeriods(Long stationId) {
+        return ruleMapper.selectTimePeriods(stationId).stream()
                 .map(period -> new BillingViews.TimePeriod(period.id, period.timeType,
                         period.startTime, period.endTime))
                 .toList();
@@ -65,7 +66,7 @@ public class ChargingRuleService {
         return new PageResult<>(items, total, currentPage, size);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.ChargingRule create(CurrentActor actor, BillingRequests.CreateRule request) {
         access.requireBillingManage(actor);
         Long operatorId = integrationMapper.selectStationOperator(request.stationId());
@@ -108,7 +109,7 @@ public class ChargingRuleService {
     }
 
     public PricingContext loadPricingContext(long stationId, Instant from, Instant to) {
-        List<BillingCalculator.Period> periods = ruleMapper.selectTimePeriods().stream()
+        List<BillingCalculator.Period> periods = ruleMapper.selectTimePeriods(stationId).stream()
                 .map(period -> {
                     TimeSupport.ParsedTime start = TimeSupport.parseTime(period.startTime);
                     TimeSupport.ParsedTime end = TimeSupport.parseTime(period.endTime);

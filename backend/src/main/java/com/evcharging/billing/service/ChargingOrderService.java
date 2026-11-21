@@ -30,6 +30,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -77,11 +78,11 @@ public class ChargingOrderService {
         this.clock = clock;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order start(CurrentActor actor, BillingRequests.StartOrder request) {
         access.requireOrdersSelf(actor);
         if (actor.memberUserId() == null) {
-            throw BusinessException.forbidden("当前账号没有会员身份，不能开充");
+            throw BusinessException.forbidden("MEMBER_REQUIRED", "当前账号没有会员身份，不能开充");
         }
         Instant now = clock.instant();
         LocalDate periodStart = now.atZone(TimeSupport.SHANGHAI).toLocalDate().withDayOfMonth(1);
@@ -148,7 +149,7 @@ public class ChargingOrderService {
         return orderView(order);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order stop(CurrentActor actor, long orderId, BillingRequests.StopOrder request) {
         ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
         access.requireRead(actor, order);
@@ -181,7 +182,7 @@ public class ChargingOrderService {
         }
 
         BigDecimal discount = BigDecimal.ZERO.setScale(2);
-        if (request != null && request.couponIssueId() != null) {
+        if (result.totalAmount().signum() > 0 && request != null && request.couponIssueId() != null) {
             MemberPort.CouponResult coupon = memberPort.redeemCoupon(order.userId, order.id,
                     order.stationIdSnapshot, request.couponIssueId(), result.totalAmount(), end, actor);
             discount = coupon.discountAmount().setScale(2, RoundingMode.HALF_UP);
@@ -222,7 +223,7 @@ public class ChargingOrderService {
         return orderView(orderMapper.selectById(orderId));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order cancel(CurrentActor actor, long orderId, BillingRequests.CancelOrder request) {
         ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
         access.requireRead(actor, order);
@@ -259,7 +260,7 @@ public class ChargingOrderService {
         return new PageResult<>(items, total, currentPage, size);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order review(CurrentActor actor, long orderId, BillingRequests.Review request) {
         access.requireBillingManage(actor);
         ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);

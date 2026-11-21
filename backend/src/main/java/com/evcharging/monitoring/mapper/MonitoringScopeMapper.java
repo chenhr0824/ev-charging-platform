@@ -9,6 +9,9 @@ import org.apache.ibatis.annotations.Param;
  */
 @Mapper
 public interface MonitoringScopeMapper {
+    @org.apache.ibatis.annotations.Select("SELECT s.operator_id FROM charging_pile p JOIN station s ON s.id=p.station_id WHERE p.id=#{pileId}")
+    Long findPileOperator(@Param("pileId") Long pileId);
+
     /** 场站所属运营商；场站不存在返回 null。 */
     Long findStationOperator(@Param("stationId") Long stationId);
 

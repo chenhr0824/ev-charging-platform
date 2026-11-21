@@ -38,12 +38,12 @@
     <select id="permissions" resultMap="permissionView">
         SELECT id, permission_code, permission_name, resource_type, parent_id, route_path,
                component_key, sort_order, http_method, resource_path, description
-        FROM sys_permission
+        FROM sys_permission WHERE permission_code NOT LIKE 'test:action:%'
         ORDER BY created_at DESC, id DESC
         LIMIT #{limit} OFFSET #{offset}
     </select>
     <select id="permissionCount" resultType="long">
-        SELECT COUNT(*) FROM sys_permission
+        SELECT COUNT(*) FROM sys_permission WHERE permission_code NOT LIKE 'test:action:%'
     </select>
 
     <select id="lockCatalog" resultType="long">

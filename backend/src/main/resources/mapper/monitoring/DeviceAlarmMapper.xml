@@ -151,7 +151,7 @@
             <if test="from != null">AND occurred_at &gt;= #{from}</if>
             <if test="to != null">AND occurred_at &lt; #{to}</if>
             <if test="onlyOpen">AND status IN ('OPEN', 'ACKNOWLEDGED', 'PROCESSING')</if>
-            <if test="onlyOverdue">AND status = 'OPEN' AND acknowledged_at IS NULL AND response_deadline &lt; NOW(3)</if>
+            <if test="onlyOverdue">AND status = 'OPEN' AND acknowledged_at IS NULL AND response_deadline &lt; UTC_TIMESTAMP(3)</if>
             <if test="operatorIds != null">
                 <choose>
                     <when test="operatorIds.size() > 0">

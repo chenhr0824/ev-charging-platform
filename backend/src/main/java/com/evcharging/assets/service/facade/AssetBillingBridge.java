@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 
 /** A-side implementation that the B adapter can delegate to inside its order transaction. */
 @Component
-public class AssetBillingBridge {
+public class AssetBillingBridge implements AssetPort {
     private final AssetFacade assets;
 
     public AssetBillingBridge(AssetFacade assets) {

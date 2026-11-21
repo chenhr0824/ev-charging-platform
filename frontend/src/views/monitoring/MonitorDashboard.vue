@@ -1,4 +1,5 @@
 <script setup>
+import { businessLabel } from '../../utils/labels'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ElButton, ElCard, ElTable, ElTableColumn, ElTag } from 'element-plus'
 import 'element-plus/es/components/button/style/css'
@@ -126,9 +127,9 @@ onUnmounted(() => {
     <ElTable :data="alarms" size="small">
       <ElTableColumn prop="id" label="ID" width="70" />
       <ElTableColumn prop="alarmCode" label="告警码" width="160" />
-      <ElTableColumn prop="alarmLevel" label="等级" width="100" />
+      <ElTableColumn label="等级" width="100"><template #default="{row}"><ElTag>{{ businessLabel(row.alarmLevel) }}</ElTag></template></ElTableColumn>
       <ElTableColumn prop="pileId" label="桩" width="80" />
-      <ElTableColumn prop="status" label="状态" width="130" />
+      <ElTableColumn label="状态" width="130"><template #default="{row}"><ElTag>{{ businessLabel(row.status) }}</ElTag></template></ElTableColumn>
       <ElTableColumn prop="responseDeadline" label="响应截止" width="190" />
       <ElTableColumn prop="escalationLevel" label="升级次数" width="100" />
     </ElTable>

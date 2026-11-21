@@ -15,6 +15,7 @@
                TIME_FORMAT(end_time, '%H:%i:%s') AS end_time,
                updated_at
         FROM charging_time_period
+        WHERE station_id = COALESCE(#{stationId}, (SELECT MIN(id) FROM station))
         ORDER BY start_time ASC
     </select>
 

@@ -98,14 +98,15 @@ export const permissionLabels = {
   'billing:manage': '计费管理',
   'assets:read': '资产只读',
   'security:manage': '授权管理',
-  'station:manage': '站点管理',
-  'pricing:manage': '定价管理',
-  'settlement:manage': '结算管理',
-  'refund:manage': '退款管理',
-  'report:read': '报表只读',
-  'audit:read': '审计只读',
-  'account:manage': '账号管理',
-  'config:manage': '配置管理'
+  'assets:write': '维护场站设施',
+  'assets:review': '审核资产变更',
+  'monitoring:read': '查看监控',
+  'monitoring:manage': '处理告警工单',
+  'settlement:read': '查看结算',
+  'settlement:prepare': '编制结算',
+  'settlement:confirm-platform': '平台确认',
+  'settlement:confirm-operator': '运营商确认',
+  'invoice:manage': '发票受理'
 }
 
 export function permissionLabel(code) {
@@ -152,3 +153,13 @@ export const demoAccounts = [
   { accountId: '43', label: 'demo_staff_03', kind: '运营人员', type: 'STAFF', role: 'OPS', status: 'ACTIVE' },
   { accountId: '44', label: 'demo_staff_04', kind: '系统管理员', type: 'STAFF', role: 'ADMIN', status: 'ACTIVE' }
 ]
+
+const businessStates = {
+  DRAFT:'草稿', RECONCILING:'对账中', PENDING_CONFIRMATION:'待双方确认', CONFIRMED:'已确认', REJECTED:'已退回',
+  OPEN:'待响应', ACKNOWLEDGED:'已响应', PROCESSING:'处理中', RECOVERED:'已恢复', CLOSED:'已关闭',
+  RESOLVED:'已处理', PROPOSED:'已提议', APPLIED:'已申请', ISSUED:'已开具', VOID:'已作废', VOIDED:'已作废',
+  BLUE:'蓝字发票', RED:'红字发票', FULLY_REVERSED:'已全部红冲', PARTIALLY_REVERSED:'已部分红冲',
+  APPROVE:'同意', REJECT:'拒绝', PLATFORM:'平台', OPERATOR:'运营商',
+  CRITICAL:'严重', MAJOR:'重要', WARNING:'警告', INFO:'提示'
+}
+export const businessLabel = code => businessStates[code] ?? code ?? '—'

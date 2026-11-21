@@ -74,3 +74,8 @@ WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAM
 
 -- A backend event idempotency support.
 SOURCE database/migrations/20261119_assets_event_receipt.sql;
+SOURCE database/migrations/20261120_assets_support.sql;
+SOURCE database/migrations/20261120_assets_untimed_receipts.sql;
+
+SOURCE database/migrations/20261121_station_periods.sql;
+SOURCE database/migrations/20261121_membership_enrollment.sql;
