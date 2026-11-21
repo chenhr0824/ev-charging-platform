@@ -31,6 +31,15 @@ def verify():
     if short:
         raise AssertionError(short)
     print(f"{len(counts)} 张表，最少 {min(counts.values())} 行")
+    demo_counts = query("""
+        SELECT COUNT(g.id) FROM station s LEFT JOIN charging_pile p ON p.station_id=s.id
+        LEFT JOIN charging_gun g ON g.pile_id=p.id
+        WHERE s.id BETWEEN 1 AND 20 AND s.station_code=CONCAT('ST',LPAD(s.id,3,'0'))
+        GROUP BY s.id ORDER BY s.id
+    """).splitlines()
+    if len(demo_counts) != 20 or any(int(n) < 3 for n in demo_counts):
+        raise AssertionError(("示例站枪数不足", demo_counts))
+    print("20 个示例站均有至少 3 把充电枪")
     layout = query("SELECT COUNT(DISTINCT partition_name),COUNT(*) FROM information_schema.partitions "
                    "WHERE table_schema=DATABASE() AND table_name='monitor_reading' AND subpartition_method='HASH'")
     if layout != "25\t100":

@@ -103,7 +103,7 @@ python scripts/test_local_settlement.py
 
 默认前端端口 5173，后端优先 8080，数据库端口 33319。前后端端口被占用时自动选择备选并打印地址。验收脚本从演示目录读取实际端口，监控工单脚本需要等待五分钟恢复观察。可以用 `EV_LOCAL_HOME`（英文路径）、`EV_LOCAL_DB_PORT`、`EV_LOCAL_API_PORT`、`EV_LOCAL_WEB_PORT` 指定目录或端口。日志与独立 MySQL 数据位于 `%LOCALAPPDATA%\EVChargingCourse`。当前本机验收使用 MySQL 8.0.44。
 
-电站地图从 `GET /api/stations` 读取当前账号可见场站，测试点使用高德坐标。可直接点“在高德地图查看此站”。要启用站内高德底图，请在 `frontend/.env.local` 设置 `VITE_AMAP_KEY` 和 `VITE_AMAP_SECURITY_CODE` 为本机开发使用的 Web 端 JS Key 和安全密钥，重启前端。无凭据或 SDK 加载失败时可用坐标图选站开充。
+电站地图打开后自动展示账号可见的全部场站。点击地图上的站点编号可查看地址、营业时间、停车费、充电枪总数和可用数，并进入本站选枪。街道底图使用 OpenStreetMap，无需配置 Key。打开本机启动脚本会将 20 个示例站各补到至少三把枪。
 
 手动升级旧库前先备份。已有的全局峰平谷配置通过 `database/migrations/20261121_station_periods.sql` 迁移到每个场站，实名资料与新人券配置通过 `database/migrations/20261121_membership_enrollment.sql` 安装。监控历史使用 database/migrations/20261121_monitor_partitions.sql 保留原时间边界并增加桩号子分区。运行旧库升级时先确认已安装之前的 A 模块迁移，随后在所选库重新加载业务视图。对旧统一演示数据可再执行 database/seed/upgrade_demo.sql 以补齐地图坐标、缺少的费率及新人券。
 
