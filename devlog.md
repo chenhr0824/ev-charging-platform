@@ -1,9 +1,10 @@
-# 本轮修复开发日志
+# 本轮修复开发日志（相对 main）
 
 - 日期：2026-11-22
 - 分支：`fix/d-membership-workflows`
 - 修复提交：`19f8c08 Complete membership workflows and cross-module integration fixes`（43 个文件，+1708/−88）
-- 基线：`main@8f90937`；修复提交已快进更新 main
+- 对比基线：main 在本轮开始时的 `8f90937`
+- 说明：代码修复提交 `19f8c08` 已进入 main；本文档仅保留在功能分支，不提交到 main
 
 ## 一、修复背景
 
@@ -17,7 +18,21 @@
 6. 前端手机号校验与后端规则不一致。
 7. PR #23 中仍有部分内容未进入当前分支。
 
-## 二、修复内容
+## 二、相对 main 的修复对照
+
+下表以本轮开始前的 main（`8f90937`）为基线，列出问题、main 上的原始行为与本分支的修复结果。
+
+| # | 问题 | main 基线行为 | 本分支修复 | 主要落点 |
+| --- | --- | --- | --- | --- |
+| 1 | 资产管理员前端闭环 | 仅有电站地图和资产接口，管理员无法在页面建档、验收或审核变更 | 新增资产台账、设备验收、变更审核页面与路由，分别要求 `assets:write` / `assets:review` | `AssetAdminView.vue`、`AssetChangeReviewView.vue`、`assets.js`、`router/modules/assets.js` |
+| 2 | 结束/取消订单锁序 | `finish()` / `cancel()` 先锁订单再调用 A，存在与开充、支付并发时的锁倒置 | 新增 `lockForStop`，按「会员→车队→桩枪→订单」加锁后再执行状态变更 | `ChargingOrderService`、`MemberFacade`、`FleetService`、`AssetFacade` |
+| 3 | 派单受派人 | 前端默认写死账号 41，后端仅校验账号 ACTIVE，任意在职账号都可被派单 | 受派人限定 `OPS` / `OPS_ENGINEER` / `OPS_SUPERVISOR`，新增受派人查询接口与前端下拉 | `WorkOrderService`、`MaintenanceWorkOrderMapper`、`AlarmListView.vue`、`WorkOrderListView.vue` |
+| 4 | 实名审核约束 | 无自审拦截，审核只更新 `member_user`，没有独立审计记录 | 禁止审核本人申请（403）；新增 `member_identity_review` 表、历史接口和页面历史区 | `EnrollmentService`、`EnrollmentController`、`20261122_identity_review_audit.sql`、`IdentityReview.vue` |
+| 5 | 手机号校验 | 前端正则允许全零号码，与后端 `normalizePhone` 规则不一致 | 抽出共用 `phone.js`，与后端对齐全零、`+86`、大陆 `1[3-9]` 规则 | `frontend/src/utils/phone.js` 及注册、资料、车队页面 |
+| 6 | 跨模块联调 | 开停充、设备状态、告警工单、月结缺少联合验证 | 完成 A/B/C/D 关键链路真实联调；E 月结仍未联合验收 | 本文「五、验证记录」 |
+| 7 | PR #23 剩余内容 | 员工在订单详情只能余额支付；登录路由已随 main 合入 | 补员工现金/余额收款 UI，后端 `CASH` 渠道与 `billing:manage` 限制原本已存在 | `OrderDetailView.vue`、`docs/billing/业务自测记录.md` |
+
+## 三、修复内容
 
 ### A. 场站运维管理员前端闭环
 
@@ -70,7 +85,7 @@ PR #23 相对 main 的净差异实际只剩两处：
 
 登录路由与权限部分早已随 main 合入，与 PR 版本一致，未重复并入。后端 `CASH` 渠道及 `billing:manage` 限制原本已存在，本次只补前端入口。
 
-## 三、数据库变更
+## 四、数据库变更
 
 联调所需迁移（均已应用本地演示库）：
 
@@ -82,7 +97,7 @@ PR #23 相对 main 的净差异实际只剩两处：
 
 注意：`20261120`、`20261121` 为此前已有迁移，本轮在本地库补应用；`20261122` 为本轮新增。
 
-## 四、验证记录
+## 五、验证记录
 
 ### 自动化
 
@@ -101,15 +116,16 @@ PR #23 相对 main 的净差异实际只剩两处：
 | 实名审核 | 管理员审核 demo_owner_21 通过，历史记录与审计表同步落库；自审返回 403 |
 | 手机号校验 | `0000000`、`12345678901` 均在前端被拦截；后端规则一致 |
 
-## 五、影响与注意事项
+## 六、影响与注意事项
 
-1. **跨模块文件**：本轮改动了 B 的 `ChargingOrderService`、C 的 `WorkOrderService`、A 的资产前端与 `AssetFacade`，合并前需对应负责人确认接口与职责边界。
+1. **跨模块文件**：本轮改动了 B 的 `ChargingOrderService`、C 的 `WorkOrderService`、A 的资产前端与 `AssetFacade`，相关接口与职责边界需对应负责人确认。
 2. **短信闭环未实现**：短信验证码、短信登录、找回密码、通知属于任务书后续扩展，本轮只统一了手机号输入与后端规范化规则。
 3. **结算与支付仍为演示闭环**：月结与票据按课程设计演示口径保留；E 模块月结链路未在本轮做真实联合验收。
 4. **本地演示数据**：联调过程中本地库新增了订单 #22、审核记录，并调整了订单 #21、场站 20、工单 20 等演示数据；这些数据不在仓库内。
 5. **启动要求**：真实 MySQL 运行需先执行 `database/init.sql` 与相关迁移，并按 README 配置 PII 密钥环境变量；演示环境使用 `demo` profile。
+6. **文档位置**：`devlog.md` 仅存在于 `fix/d-membership-workflows`，未提交到 main；main 只包含代码修复提交 `19f8c08`。
 
-## 六、复现命令
+## 七、复现命令
 
 ```bash
 # 后端测试
@@ -120,4 +136,7 @@ cd frontend && npm run build
 
 # 应用本轮新增迁移（示例）
 mysql -u root ev_charging < database/migrations/20261122_identity_review_audit.sql
+
+# 查看功能分支相对本轮 main 基线的代码差异（排除本文档）
+git diff 8f90937...fix/d-membership-workflows -- . ':(exclude)devlog.md'
 ```
