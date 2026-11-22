@@ -68,11 +68,20 @@ public class ProfileVehicleService {
     }
 
     static String normalizePhone(String phone) {
-        if (phone == null || !phone.strip().matches("\\+?[0-9]{7,15}")) {
+        String normalized = phone == null ? null : phone.strip();
+        if (normalized == null || !normalized.matches("\\+?[0-9]{7,15}")) {
             throw BusinessException.invalid("请输入 7–15 位数字的电话号码，可带国际区号前缀 +");
         }
-        String normalized = phone.strip();
-        return normalized.matches("\\+861[0-9]{10}") ? normalized.substring(3) : normalized;
+        if (normalized.matches("\\+?0+")) {
+            throw BusinessException.invalid("请输入有效的电话号码");
+        }
+        if (normalized.matches("\\+861[0-9]{10}")) {
+            normalized = normalized.substring(3);
+        }
+        if (normalized.matches("1[0-9]{10}") && !normalized.matches("1[3-9][0-9]{9}")) {
+            throw BusinessException.invalid("请输入有效的电话号码");
+        }
+        return normalized;
     }
 
     String legacyMainlandPhoneHash(String normalized) {

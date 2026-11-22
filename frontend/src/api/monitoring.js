@@ -10,6 +10,7 @@ export const createWorkOrder = (alarmId, assigneeAccountId) =>
   http.post(`/alarms/${alarmId}/work-orders`, { assigneeAccountId })
 
 export const fetchWorkOrders = (params) => http.get('/work-orders', { params })
+export const fetchAssignees = () => http.get('/work-orders/assignees')
 export const fetchWorkOrder = (id) => http.get(`/work-orders/${id}`)
 export const fetchWorkOrderEvents = (id, params) => http.get(`/work-orders/${id}/events`, { params })
 export const acceptWorkOrder = (id, comment) => http.post(`/work-orders/${id}/accept`, { comment })

@@ -9,6 +9,7 @@ import { payload } from '../../utils/api.js'
 import { errorMessage, errorTitle, fieldError } from '../../utils/apiError.js'
 import { commonStatuses, memberLevels, realNameStatuses } from '../../utils/labels.js'
 import { dateTime, money } from '../../utils/format.js'
+import { requiredPhoneError } from '../../utils/phone.js'
 import { showToast } from '../../composables/useToast.js'
 
 const { data: profile, loading, error, load } = useResource(() => getProfile().then(payload))
@@ -33,8 +34,9 @@ async function save() {
   if (saving.value || !profile.value) return
   formError.value = ''
   const value = phone.value.trim()
-  if (!/^\+?[0-9]{7,15}$/.test(value)) {
-    formError.value = '请输入 7–15 位数字的电话号码，可带前缀 +。'
+  const invalid = requiredPhoneError(value)
+  if (invalid) {
+    formError.value = invalid
     return
   }
   saving.value = true

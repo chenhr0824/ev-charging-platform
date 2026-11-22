@@ -6,6 +6,7 @@ import com.evcharging.membership.dto.CurrentActor;
 import com.evcharging.membership.service.facade.IdentityFacade;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -46,6 +47,8 @@ public class EnrollmentService {
                          BigDecimal batteryCapacityKwh, BigDecimal maxChargePowerKw, boolean fastChargeSupported,
                          String phone) {}
     public record Review(long id, String username, String legalName) {}
+    public record ReviewAudit(long id, long memberId, String memberUsername, String reviewerUsername,
+                              String decision, String reference, Instant reviewedAt) {}
 
     private long lastId() {
         return db.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
@@ -110,11 +113,37 @@ public class EnrollmentService {
         manager(actor);
         if (reference == null || reference.isBlank() || reference.length() > 100)
             throw BusinessException.invalid("请填写人工核验记录编号");
+        var pending = db.queryForList("""
+                SELECT account_id FROM member_user WHERE id=? AND real_name_status='PENDING' FOR UPDATE
+                """, Long.class, id);
+        if (pending.isEmpty()) throw BusinessException.conflict("STATE_CONFLICT", "申请已处理或不存在");
+        if (pending.get(0).equals(actor.accountId()))
+            throw BusinessException.forbidden("不能审核本人的实名申请");
+        byte[] referenceCipher = pii.encrypt(reference.strip());
+        var at = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MILLIS);
         if (db.update("""
-                UPDATE member_user SET real_name_status=?,reviewed_by=?,reviewed_at=UTC_TIMESTAMP(3),
-                verification_ref_cipher=? WHERE id=? AND real_name_status='PENDING'
-                """, approved ? "VERIFIED" : "REJECTED", actor.accountId(), pii.encrypt(reference.strip()), id) != 1)
+                UPDATE member_user SET real_name_status=?,reviewed_by=?,reviewed_at=?,verification_ref_cipher=?
+                WHERE id=? AND real_name_status='PENDING'
+                """, approved ? "VERIFIED" : "REJECTED", actor.accountId(), at, referenceCipher, id) != 1)
             throw BusinessException.conflict("STATE_CONFLICT", "申请已处理或不存在");
+        db.update("""
+                INSERT INTO member_identity_review(member_id,reviewer_account_id,decision,
+                verification_ref_cipher,reviewed_at) VALUES(?,?,?,?,?)
+                """, id, actor.accountId(), approved ? "APPROVED" : "REJECTED", referenceCipher, at);
+    }
+
+    public List<ReviewAudit> reviewHistory(CurrentActor actor) {
+        manager(actor);
+        return db.query("""
+                SELECT l.id,l.member_id,mu.username,ra.username,l.decision,l.verification_ref_cipher,l.reviewed_at
+                FROM member_identity_review l
+                JOIN member_user u ON u.id=l.member_id
+                JOIN sys_account mu ON mu.id=u.account_id
+                JOIN sys_account ra ON ra.id=l.reviewer_account_id
+                ORDER BY l.reviewed_at DESC,l.id DESC LIMIT 50
+                """, (rs, n) -> new ReviewAudit(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getString(4),
+                rs.getString(5), pii.decrypt(rs.getBytes(6)),
+                rs.getObject(7, LocalDateTime.class).toInstant(ZoneOffset.UTC)));
     }
 
     public String claimWelcome(CurrentActor actor) {
@@ -211,9 +240,10 @@ public class EnrollmentService {
     }
 
     private void writeContactPhone(long fleetId, String phone) {
-        String normalized = ProfileVehicleService.normalizePhone(phone);
+        String normalized = phone == null ? null : ProfileVehicleService.normalizePhone(phone);
         db.update("UPDATE fleet SET contact_phone_cipher=?,contact_phone_mask=? WHERE id=?",
-                pii.encrypt(normalized), ProfileVehicleService.phoneMask(normalized), fleetId);
+                normalized == null ? null : pii.encrypt(normalized),
+                normalized == null ? null : ProfileVehicleService.phoneMask(normalized), fleetId);
     }
 
     private static void amount(BigDecimal value) {

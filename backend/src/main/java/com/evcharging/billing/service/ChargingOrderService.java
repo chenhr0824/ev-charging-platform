@@ -179,13 +179,29 @@ public class ChargingOrderService {
         return finish(actor, orderId, null, true);
     }
 
-    private BillingViews.Order finish(CurrentActor actor, long orderId, BillingRequests.StopOrder request,
-                                      boolean disconnected) {
+    /**
+     * 共享锁序：定位会员与设备后，依次锁会员/车队、桩枪、订单。
+     * 设备锁由 A 的 lockGunForStop 复用，后续 refreshAvailability 不会倒序抢锁。
+     */
+    private ChargingOrder lockForStop(CurrentActor actor, long orderId) {
+        ChargingOrder located = orderMapper.selectById(orderId);
+        access.requireRead(actor, located);
+        if (!"CHARGING".equals(located.status)) {
+            throw BusinessException.conflict("STATE_CONFLICT", "订单已不在充电中");
+        }
+        memberPort.lockForStop(located.userId, located.fleetIdSnapshot);
+        assetPort.lockForStop(located.gunId);
         ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
         access.requireRead(actor, order);
         if (!"CHARGING".equals(order.status)) {
-            throw BusinessException.conflict("STATE_CONFLICT", "只有充电中的订单可以结束");
+            throw BusinessException.conflict("STATE_CONFLICT", "订单已不在充电中");
         }
+        return order;
+    }
+
+    private BillingViews.Order finish(CurrentActor actor, long orderId, BillingRequests.StopOrder request,
+                                      boolean disconnected) {
+        ChargingOrder order = lockForStop(actor, orderId);
         Instant start = TimeSupport.toInstant(order.startTime);
         Instant end = disconnected && order.lastMeterAt != null ? TimeSupport.toInstant(order.lastMeterAt) : clock.instant();
         if (!end.isAfter(start)) {
@@ -255,11 +271,7 @@ public class ChargingOrderService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order cancel(CurrentActor actor, long orderId, BillingRequests.CancelOrder request) {
-        ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
-        access.requireRead(actor, order);
-        if (!"CHARGING".equals(order.status)) {
-            throw BusinessException.conflict("STATE_CONFLICT", "只有充电中的订单可以取消");
-        }
+        ChargingOrder order = lockForStop(actor, orderId);
         if (order.energyKwh.signum() != 0) {
             throw BusinessException.conflict("STATE_CONFLICT", "订单已有实际电量，不能取消");
         }

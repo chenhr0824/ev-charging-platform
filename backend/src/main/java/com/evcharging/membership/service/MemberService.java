@@ -29,6 +29,11 @@ public class MemberService implements MemberFacade {
     }
 
     @Override
+    public void lockForStop(Long userId, Long fleetId) {
+        fleets.lockForStop(userId, fleetId);
+    }
+
+    @Override
     public CouponResult redeemCoupon(Long userId, Long orderId, Long stationId, Long issueId,
                                      BigDecimal orderAmount, Instant at, CurrentActor actor) {
         return coupons.redeemCoupon(userId, orderId, stationId, issueId, orderAmount, at, actor);

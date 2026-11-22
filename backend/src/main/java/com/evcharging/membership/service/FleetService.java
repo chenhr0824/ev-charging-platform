@@ -109,8 +109,20 @@ public class FleetService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public StartEligibility validateStart(CurrentActor actor, Long vehicleId, LocalDate periodStart) {
-        identity.requirePermission(actor, "orders:self", null);
+    public void lockForStop(Long userId, Long fleetId) {
+        if (userId == null) {
+            throw BusinessException.invalid("订单缺少会员信息");
+        }
+        if (mapper.lockMember(userId) == null) {
+            throw BusinessException.notFound("会员不存在");
+        }
+        if (fleetId != null && mapper.fleet(fleetId, true) == null) {
+            throw BusinessException.notFound("车队不存在");
+        }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public StartEligibility validateStart(CurrentActor actor, Long vehicleId, LocalDate periodStart) {        identity.requirePermission(actor, "orders:self", null);
         if (actor.memberUserId() == null) {
             throw new AccessDeniedException("Member identity required");
         }

@@ -191,10 +191,19 @@ class WorkOrderServiceTest {
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("FORBIDDEN");
 
-        // 43 是 OPS，可以派单
-        MaintenanceWorkOrder created = workOrderService.assign(19L, 44L, 43L);
+        // 44 是 ADMIN 可以派单，43 是 OPS，可作为受派人
+        MaintenanceWorkOrder created = workOrderService.assign(19L, 43L, 44L);
         assertThat(created.getStatus()).isEqualTo("ASSIGNED");
-        assertThat(created.getAssigneeAccountId()).isEqualTo(44L);
+        assertThat(created.getAssigneeAccountId()).isEqualTo(43L);
+    }
+
+    @Test
+    void assignRejectsNonOpsAssignee() {
+        workOrderService.cancel(20L, 44L, "释放用于派单测试");
+        // 41 是 FINANCE_PLATFORM，不能作为受派人
+        assertThatThrownBy(() -> workOrderService.assign(20L, 41L, 43L))
+                .isInstanceOf(MonitoringException.class)
+                .extracting("code").isEqualTo("FORBIDDEN");
     }
 
     @Test

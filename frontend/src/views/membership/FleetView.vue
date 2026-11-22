@@ -15,6 +15,7 @@ import { pageData, payload } from '../../utils/api.js'
 import { errorMessage, errorTitle, fieldError } from '../../utils/apiError.js'
 import { commonStatuses } from '../../utils/labels.js'
 import { currentPeriod, money, optionalMoneyInput, percent } from '../../utils/format.js'
+import { phoneError } from '../../utils/phone.js'
 import { showToast } from '../../composables/useToast.js'
 import { actor } from '../../session.js'
 
@@ -51,16 +52,23 @@ const contactPhone = ref('')
 const contactError = ref('')
 const savingContact = ref(false)
 
-async function saveContact() {
+async function saveContact(phone) {
   const id = fleetId.value
+  if (phone !== null) {
+    const invalid = phoneError(phone)
+    if (invalid) {
+      contactError.value = invalid
+      return
+    }
+  }
   savingContact.value = true
   contactError.value = ''
   try {
-    await updateFleetContact(id, contactPhone.value)
+    await updateFleetContact(id, phone)
     if (id === fleetId.value) {
       contactPhone.value = ''
       await loadFleet(id)
-      showToast('车队联系电话已更新')
+      showToast(phone === null ? '车队联系电话已清除' : '车队联系电话已更新')
     }
   } catch (caught) {
     if (id === fleetId.value) contactError.value = fieldError(caught)
@@ -353,12 +361,16 @@ async function submitMemberLimit() {
             <dt>联系电话</dt>
             <dd class="mono">{{ fleetData?.contactPhoneMask || '—' }}</dd>
           </dl>
-          <form class="field" style="margin-top: 16px" @submit.prevent="saveContact">
+          <form class="field" style="margin-top: 16px" @submit.prevent="saveContact(contactPhone)">
             <label for="fleet-contact">更新联系电话</label>
             <input id="fleet-contact" v-model.trim="contactPhone" class="control" type="tel"
-              maxlength="16" pattern="\+?[0-9]{7,15}" autocomplete="tel" required>
+              maxlength="16" pattern="(?!\+?0+$)\+?[0-9]{7,15}" autocomplete="tel" required>
             <p v-if="contactError" class="form-error" role="alert">{{ contactError }}</p>
-            <button class="btn btn-sm" :disabled="savingContact">保存联系电话</button>
+            <div class="page-actions">
+              <button class="btn btn-sm" type="submit" :disabled="savingContact">保存联系电话</button>
+              <button v-if="fleetData?.contactPhoneMask" class="btn btn-sm" type="button"
+                :disabled="savingContact" @click="saveContact(null)">清除联系电话</button>
+            </div>
           </form>
         </template>
       </div>

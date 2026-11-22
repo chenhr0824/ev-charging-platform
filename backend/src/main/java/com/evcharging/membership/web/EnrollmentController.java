@@ -4,6 +4,7 @@ import com.evcharging.common.ApiResponse;
 import com.evcharging.common.BusinessException;
 import com.evcharging.membership.service.EnrollmentService;
 import com.evcharging.membership.service.facade.IdentityFacade;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import org.springframework.web.bind.annotation.*;
 
@@ -38,6 +39,9 @@ public class EnrollmentController {
     @GetMapping("/membership/identity-reviews")
     ApiResponse<?> pending() { return ok(service.pending(identity.currentActor())); }
 
+    @GetMapping("/membership/identity-reviews/history")
+    ApiResponse<?> reviewHistory() { return ok(service.reviewHistory(identity.currentActor())); }
+
     @PostMapping("/membership/identity-reviews/{id}")
     ApiResponse<Void> review(@PathVariable long id,@RequestBody Decision input) {
         if (input.approved() == null) throw BusinessException.invalid("请选择核验结果");
@@ -71,8 +75,13 @@ public class EnrollmentController {
     }
 
     @PatchMapping("/fleets/{id}/contact")
-    ApiResponse<Void> updateContact(@PathVariable long id, @RequestBody Phone input) {
-        service.updateContactPhone(identity.currentActor(), id, input.phone());
+    ApiResponse<Void> updateContact(@PathVariable long id, @RequestBody JsonNode input) {
+        MembershipWeb.fields(input, "phone");
+        var phone = input.get("phone");
+        if (phone == null || (!phone.isNull() && !phone.isTextual())) {
+            throw BusinessException.invalid("phone 必须是字符串或 null");
+        }
+        service.updateContactPhone(identity.currentActor(), id, phone.textValue());
         return ok(null);
     }
 

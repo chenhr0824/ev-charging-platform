@@ -10,6 +10,7 @@ export const findMembersByUsername = prefix => http.get('/membership/member-sear
 export const findMembersByPhone = (phone) => http.post('/membership/member-search', { phone })
 export const updateMemberLevel = (id, memberLevel) =>
   http.patch('/membership/members/' + encodeURIComponent(id) + '/level', { memberLevel })
+export const getIdentityReviewHistory = () => http.get('/membership/identity-reviews/history')
 
 export const getVehicles = (params = {}) => http.get('/me/vehicles', { params })
 export const bindVehicle = (vehicle) => http.post('/me/vehicle-bindings', vehicle)

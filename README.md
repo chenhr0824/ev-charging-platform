@@ -154,7 +154,7 @@ python scripts/test_local_settlement.py
 - 车队账号只能管理自身车队；当前 ADMIN 的跨车队访问要求明确配置 `allOperators=true`。现有模型没有运营商到车队的授权映射，限制在部分运营商的 ADMIN 不能据此推导可管理的车队范围，需后续协调数据模型。
 - 零元订单直接完成结算并保留未用券，正金额订单按实际抵扣金额核销一次。
 
-真实 MySQL 集成测试仅在设置 `EV_TEST_MYSQL_URL` 时启用，并要求同时提供 `EV_TEST_MYSQL_USER`、`EV_TEST_MYSQL_PASSWORD`、`EV_TEST_MYSQL_DATADIR` 和 `EV_TEST_MYSQL_UUID`。测试会校验实例路径及 UUID 并修改测试数据，只能对按[统一测试数据说明](docs/shared/统一测试数据说明.md)初始化并导入 D 授权的独立临时 MySQL 8.0.44 实例运行；还需为测试进程设置与演示样例匹配的两个敏感字段密钥环境变量。未设置测试 URL 时这些 MySQL 测试会跳过。
+真实 MySQL 集成测试仅在设置 `EV_TEST_MYSQL_URL` 时启用，并要求同时提供 `EV_TEST_MYSQL_USER`、`EV_TEST_MYSQL_PASSWORD`、`EV_TEST_MYSQL_DATADIR` 和 `EV_TEST_MYSQL_UUID`。测试会校验实例路径及 UUID 并修改测试数据，只能对按[统一测试数据说明](docs/shared/统一测试数据说明.md)初始化并导入 D 授权的独立临时 MySQL 8.0.x 或 8.4.x 实例运行；还需为测试进程设置与演示样例匹配的两个敏感字段密钥环境变量。未设置测试 URL 时这些 MySQL 测试会跳过。
 
 ## 统一技术栈
 

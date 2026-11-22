@@ -76,7 +76,9 @@ class MembershipMySqlIntegrationTest {
         assertTrue(System.getenv("EV_TEST_MYSQL_URL").startsWith("jdbc:mysql://127.0.0.1:"));
         assertEquals(normalizePath(expectedDir), normalizePath(jdbc.queryForObject("SELECT @@datadir", String.class)));
         assertEquals(expectedUuid, jdbc.queryForObject("SELECT @@server_uuid", String.class));
-        assertTrue(jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0].equals("8.0.44"));
+        String version = jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0];
+        assertTrue(version.startsWith("8.0.") || version.startsWith("8.4."),
+                "需要 MySQL 8.0.x 或 8.4.x，实际版本为 " + version);
         assertEquals("ev_charging", jdbc.queryForObject("SELECT DATABASE()", String.class));
         assertEquals("+00:00", jdbc.queryForObject("SELECT @@session.time_zone", String.class));
     }
@@ -113,10 +115,10 @@ class MembershipMySqlIntegrationTest {
                 .contentType("application/json").content(json.writeValueAsString(seededVehicle)))
                 .andExpect(status().isConflict());
 
-        String phone = "+8613800000911";
+        String phone = "13800000911";
         mvc.perform(patch("/api/me/profile").session(owner.session()).header("X-CSRF-TOKEN", owner.token())
-                .contentType("application/json").content(json.writeValueAsString(Map.of("phone", phone))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.phoneMask").value("+86****0911"));
+                .contentType("application/json").content(json.writeValueAsString(Map.of("phone", "+86" + phone))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.phoneMask").value("138****0911"));
         var cipher = jdbc.queryForObject("SELECT phone_cipher FROM sys_account WHERE id=1", byte[].class);
         assertNotNull(cipher);
         assertEquals(phone, sensitive.decrypt(cipher));

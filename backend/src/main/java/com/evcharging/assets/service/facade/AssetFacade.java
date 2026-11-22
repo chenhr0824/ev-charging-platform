@@ -77,12 +77,22 @@ public class AssetFacade {
         return result;
     }
 
+    /**
+     * B 结束/取消订单前按共享锁序先锁桩枪；复用 lockGun 的归属校验与锁顺序。
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public GunContext lockGunForStop(long gunId) {
+        LockedDevice device = lockGun(gunId);
+        Map<String, Object> gun = device.gun(gunId);
+        return new GunContext(gunId, device.pileId(), device.stationId(),
+                number(device.station(), "operator_id"), decimal(gun.get("max_power_kw")));
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public Map<String, Object> refreshAvailability(long gunId, String sourceModule,
                                                    String sourceEventId, AssetActor actor) {
         return refreshAvailability(gunId, sourceModule, sourceEventId, actor, null);
     }
-
     @Transactional(propagation = Propagation.MANDATORY)
     public Map<String, Object> refreshAvailability(long gunId, String sourceModule,
                                                    String sourceEventId, AssetActor actor, Instant occurredAt) {

@@ -51,6 +51,12 @@ public class WorkOrderController {
                 workOrderService.page(alarmId, assigneeAccountId, status, operatorScope(actor), page, pageSize));
     }
 
+    @GetMapping("/assignees")
+    public ApiResponse<?> assignees() {
+        require(MANAGE);
+        return new ApiResponse<>("OK", "成功", workOrderService.assignees());
+    }
+
     @GetMapping("/{workOrderId}")
     public ApiResponse<MaintenanceWorkOrder> detail(@PathVariable Long workOrderId) {
         CurrentActor actor = require(READ);

@@ -177,6 +177,13 @@ def start():
     if enrollment_columns != "2":
         script = ROOT / "database/migrations/20261121_membership_enrollment.sql"
         run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+    review_history_tables = sql("""
+        SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ev_charging'
+        AND table_name='member_identity_review'
+    """)
+    if review_history_tables != "1":
+        script = ROOT / "database/migrations/20261122_identity_review_audit.sql"
+        run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
     script = ROOT / "database/seed/demo_welcome_coupon.sql"
     run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
 

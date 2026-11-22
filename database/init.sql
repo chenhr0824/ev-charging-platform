@@ -81,3 +81,4 @@ SOURCE database/migrations/20261120_assets_untimed_receipts.sql;
 
 SOURCE database/migrations/20261121_station_periods.sql;
 SOURCE database/migrations/20261121_membership_enrollment.sql;
+SOURCE database/migrations/20261122_identity_review_audit.sql;

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import http from '../../api/http'
 import { actor } from '../../session'
+import { phoneError } from '../../utils/phone'
 const emit = defineEmits(['updated'])
 const props = defineProps({fleetId:String})
 const directory = ref([]), message = ref(''), busy = ref(false)
@@ -19,14 +20,19 @@ async function act(job) {
 }
 function add() {
   return act(async () => {
-    const drivers = batch.value.trim().split(/\r?\n/).map(line => {
+    const drivers = batch.value.trim().split(/\r?\n/).map((line, index) => {
       const values=line.split(',').map(v=>v.trim())
       if (![8, 9].includes(values.length) || !['是','否'].includes(values[7])) {
         throw new Error('每行填写八项，末尾可附手机号。快充填写是或否。')
       }
+      const phone = values[8] || null
+      if (phone) {
+        const invalid = phoneError(phone)
+        if (invalid) throw new Error(`第 ${index + 1} 行手机号：${invalid}`)
+      }
       const driver=Object.fromEntries(columns.map((key,i)=>[key,values[i]]))
       driver.fastChargeSupported=values[7]==='是'
-      driver.phone = values[8] || null
+      driver.phone = phone
       return driver
     })
     await http.post('/fleets/'+props.fleetId+'/drivers',drivers)
@@ -35,6 +41,10 @@ function add() {
 }
 function createFleet() {
   return act(async () => {
+    if (fleet.value.contactPhone) {
+      const invalid = phoneError(fleet.value.contactPhone)
+      if (invalid) throw new Error(`联系电话：${invalid}`)
+    }
     await http.post('/fleets', { ...fleet.value, contactPhone: fleet.value.contactPhone || null })
     fleet.value = { fleetName: '', username: '', password: '', creditLimit: 0, contactPhone: '' }
   })
@@ -49,7 +59,7 @@ onMounted(()=>refresh().catch(e=>{message.value=e.response?.data?.message || e.m
       <h3>企业开户</h3>
       <input v-model="fleet.fleetName" required placeholder="企业名称"><input v-model="fleet.username" required placeholder="企业登录账号">
       <input v-model="fleet.password" required type="password" autocomplete="new-password" placeholder="初始密码">
-      <label>联系电话<input v-model.trim="fleet.contactPhone" type="tel" maxlength="16" pattern="\+?[0-9]{7,15}" autocomplete="tel"></label>
+      <label>联系电话<input v-model.trim="fleet.contactPhone" type="tel" maxlength="16" pattern="(?!\+?0+$)\+?[0-9]{7,15}" autocomplete="tel"></label>
       <label>月额度<input v-model="fleet.creditLimit" required type="number" min="0" step="0.01"></label>
       <button class="btn" :disabled="busy">建立车队</button>
     </form>

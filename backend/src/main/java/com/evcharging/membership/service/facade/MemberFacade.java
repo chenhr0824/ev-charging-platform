@@ -12,6 +12,8 @@ import java.time.LocalDate;
 public interface MemberFacade {
     StartEligibility lockAndValidateStart(CurrentActor actor, Long vehicleId, LocalDate periodStart);
 
+    void lockForStop(Long userId, Long fleetId);
+
     CouponResult redeemCoupon(Long userId, Long orderId, Long stationId, Long issueId,
                               BigDecimal orderAmount, Instant at, CurrentActor actor);
 

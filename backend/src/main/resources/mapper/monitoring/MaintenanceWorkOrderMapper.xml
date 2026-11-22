@@ -87,6 +87,31 @@
         SELECT COUNT(*) FROM sys_account WHERE id = #{accountId} AND status = 'ACTIVE'
     </select>
 
+    <select id="countActiveStaff" resultType="int">
+        SELECT COUNT(*) FROM sys_account
+         WHERE id = #{accountId} AND account_type = 'STAFF' AND status = 'ACTIVE'
+    </select>
+
+    <select id="findAssignees" resultType="map">
+        SELECT a.id, a.username, GROUP_CONCAT(DISTINCT r.role_code ORDER BY r.role_code) AS roles
+          FROM sys_account a
+          JOIN sys_user_role ur ON ur.account_id = a.id
+          JOIN sys_role r ON r.id = ur.role_id
+         WHERE a.status = 'ACTIVE'
+           AND r.status = 'ACTIVE'
+           AND r.role_code IN
+           <foreach collection="roles" item="role" open="(" separator="," close=")">#{role}</foreach>
+         GROUP BY a.id, a.username
+         ORDER BY a.id
+    </select>
+
+    <select id="findActiveStaff" resultType="map">
+        SELECT id, username, 'STAFF' AS roles
+          FROM sys_account
+         WHERE account_type = 'STAFF' AND status = 'ACTIVE'
+         ORDER BY id
+    </select>
+
     <select id="existsRoleCode" resultType="int">
         SELECT COUNT(*) FROM sys_role WHERE role_code = #{roleCode} AND status = 'ACTIVE'
     </select>
