@@ -169,6 +169,17 @@ def start():
         sql("GRANT SELECT,INSERT,UPDATE,DELETE,EXECUTE ON ev_charging.* TO 'ev_app'@'localhost'")
         ready.touch()
 
+    enrollment_columns = sql("""
+        SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='ev_charging'
+        AND ((table_name='member_user' AND column_name='legal_name_cipher')
+          OR (table_name='coupon_activity' AND column_name='campaign_key'))
+    """)
+    if enrollment_columns != "2":
+        script = ROOT / "database/migrations/20261121_membership_enrollment.sql"
+        run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+    script = ROOT / "database/seed/demo_welcome_coupon.sql"
+    run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+
     partition_marker = STATE / "monitor-partitions-v2.ready"
     if not partition_marker.exists():
         for script in ("database/migrations/20261121_monitor_partitions.sql", "database/seed/upgrade_demo.sql"):

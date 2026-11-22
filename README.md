@@ -107,7 +107,9 @@ python scripts/test_local_settlement.py
 
 电站地图打开后自动展示账号可见的全部场站。可用滚轮或加减按钮缩放，按住地图拖动，点“显示全部”回到全景。20 个示例站使用固定的北京海淀模拟点位，详情显示地址和 GCJ-02 经纬度。点击地图上的站点编号可查看地址、营业时间、停车费、充电枪总数和可用数，并进入本站选枪。街道底图使用 OpenStreetMap，无需配置 Key。打开本机启动脚本会将 20 个示例站各补到至少三把枪。
 
-手动升级旧库前先备份。已有的全局峰平谷配置通过 `database/migrations/20261121_station_periods.sql` 迁移到每个场站，实名资料与新人券配置通过 `database/migrations/20261121_membership_enrollment.sql` 安装。监控历史使用 database/migrations/20261121_monitor_partitions.sql 保留原时间边界并增加桩号子分区。运行旧库升级时先确认已安装之前的 A 模块迁移，随后在所选库重新加载业务视图。对旧统一演示数据可再执行 database/seed/upgrade_demo.sql 以补齐地图坐标、缺少的费率及新人券。
+手动升级旧库前先备份。已有的全局峰平谷配置通过 `database/migrations/20261121_station_periods.sql` 迁移到每个场站，实名和活动编号字段通过 `database/migrations/20261121_membership_enrollment.sql` 安装。监控历史使用 database/migrations/20261121_monitor_partitions.sql 保留原时间边界并增加桩号子分区。运行旧库升级时先确认已安装之前的 A 模块迁移，随后在所选库重新加载业务视图。对旧统一演示数据可再执行 database/seed/upgrade_demo.sql 以补齐地图坐标、缺少的费率及新人券。
+
+旧演示库可在安装会员字段后单独执行 `database/seed/demo_welcome_coupon.sql`，仅补齐缺失的新人券活动。脚本可重复执行，已配置的活动及发券进度会保留。`start-local.cmd` 会自动检查会员字段并补齐演示活动。
 
 旧库按顺序执行 `database/migrations/20261121_service_request.sql` 和 `database/migrations/20261122_direct_fault_reports.sql`，已有的订单报障和企业申请会保留。通过 `start-local.cmd` 启动的演示库会自动应用这两项迁移。
 
