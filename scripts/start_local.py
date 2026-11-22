@@ -189,6 +189,11 @@ def start():
         for script in ("database/migrations/20261121_service_request.sql", "database/seed/service_requests.sql"):
             run(cli + ["ev_charging"], input=(ROOT / script).read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
         requests_marker.touch()
+    direct_fault_marker = STATE / "direct-fault-reports.ready"
+    if not direct_fault_marker.exists():
+        script = ROOT / "database/migrations/20261122_direct_fault_reports.sql"
+        run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+        direct_fault_marker.touch()
     if sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='ev_charging' AND table_name='charging_order' AND column_name='last_meter_at'") == "0":
         sql("ALTER TABLE ev_charging.charging_order ADD COLUMN last_meter_at DATETIME(3) NULL")
     accounts_marker = STATE / "five-demo-accounts.ready"

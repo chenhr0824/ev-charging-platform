@@ -152,6 +152,9 @@ function failed(event, url) {
       <RouterLink v-if="actor?.memberUserId" class="btn btn-primary charge-link" :to="{name:'orders', query:{station:selected.id}}">
         选择本站充电枪 <AppIcon name="arrowRight" :size="17"/>
       </RouterLink>
+      <RouterLink v-if="actor?.memberUserId" class="btn charge-link" :to="{name:'service-requests', query:{station:selected.id}}">
+        报告本站充电枪故障
+      </RouterLink>
     </aside>
   </div>
 </template>

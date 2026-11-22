@@ -109,6 +109,8 @@ python scripts/test_local_settlement.py
 
 手动升级旧库前先备份。已有的全局峰平谷配置通过 `database/migrations/20261121_station_periods.sql` 迁移到每个场站，实名资料与新人券配置通过 `database/migrations/20261121_membership_enrollment.sql` 安装。监控历史使用 database/migrations/20261121_monitor_partitions.sql 保留原时间边界并增加桩号子分区。运行旧库升级时先确认已安装之前的 A 模块迁移，随后在所选库重新加载业务视图。对旧统一演示数据可再执行 database/seed/upgrade_demo.sql 以补齐地图坐标、缺少的费率及新人券。
 
+旧库按顺序执行 `database/migrations/20261121_service_request.sql` 和 `database/migrations/20261122_direct_fault_reports.sql`，已有的订单报障和企业申请会保留。通过 `start-local.cmd` 启动的演示库会自动应用这两项迁移。
+
 ### 手动分步启动（Windows CMD）
 
 在仓库根目录打开两个终端。运行 `java -version`、`mvn -v`、`node -v`，确认 Maven 使用 JDK 17、Node 为 24。骨架固定 Spring Boot 3.5.16、MyBatis Starter 3.0.5；前端用 `package-lock.json` 锁定版本。

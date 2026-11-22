@@ -46,27 +46,43 @@ public class ProfileVehicleService {
     public MemberProfile updateProfile(CurrentActor actor, boolean hasPhone, String phone) {
         lockOwner(actor);
         if (hasPhone) {
-            byte[] cipher = null;
-            String mask = null;
-            String hash = null;
-            if (phone != null) {
-                var normalized = phone.trim();
-                if (!normalized.matches("\\+?[0-9]{7,15}")) {
-                    throw BusinessException.invalid("phone 格式无效");
-                }
-                sensitive.requireKeys();
-                cipher = sensitive.encrypt(normalized);
-                hash = sensitive.hmac(normalized);
-                mask = normalized.substring(0, normalized.length() < 9 ? 1 : 3) + "****"
-                        + normalized.substring(normalized.length() - (normalized.length() < 9 ? 2 : 4));
-            }
-            try {
-                mapper.updatePhone(actor.accountId(), cipher, mask, hash);
-            } catch (DuplicateKeyException failure) {
-                throw BusinessException.conflict("STATE_CONFLICT", "该联系方式已被使用");
-            }
+            writeAccountPhone(actor.accountId(), phone);
         }
         return profile(requireProfile(actor));
+    }
+
+    void writeAccountPhone(Long accountId, String phone) {
+        String normalized = phone == null ? null : normalizePhone(phone);
+        String hash = normalized == null ? null : sensitive.hmac(normalized);
+        String legacyHash = legacyMainlandPhoneHash(normalized);
+        if (legacyHash != null && mapper.phoneInUse(legacyHash, accountId)) {
+            throw BusinessException.conflict("STATE_CONFLICT", "该手机号已被使用");
+        }
+        byte[] cipher = normalized == null ? null : sensitive.encrypt(normalized);
+        String mask = normalized == null ? null : phoneMask(normalized);
+        try {
+            mapper.updatePhone(accountId, cipher, mask, hash);
+        } catch (DuplicateKeyException failure) {
+            throw BusinessException.conflict("STATE_CONFLICT", "该手机号已被使用");
+        }
+    }
+
+    static String normalizePhone(String phone) {
+        if (phone == null || !phone.strip().matches("\\+?[0-9]{7,15}")) {
+            throw BusinessException.invalid("请输入 7–15 位数字的电话号码，可带国际区号前缀 +");
+        }
+        String normalized = phone.strip();
+        return normalized.matches("\\+861[0-9]{10}") ? normalized.substring(3) : normalized;
+    }
+
+    String legacyMainlandPhoneHash(String normalized) {
+        return normalized != null && normalized.matches("1[0-9]{10}") ? sensitive.hmac("+86" + normalized) : null;
+    }
+
+    static String phoneMask(String phone) {
+        boolean shortNumber = phone.length() < 9;
+        return phone.substring(0, shortNumber ? 1 : 3) + "****"
+                + phone.substring(phone.length() - (shortNumber ? 2 : 4));
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

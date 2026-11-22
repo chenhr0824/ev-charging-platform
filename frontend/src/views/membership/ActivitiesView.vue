@@ -1,12 +1,12 @@
 <script setup>
-import http from '../../api/http'
 import { computed, onMounted, reactive, ref } from 'vue'
 import AppIcon from '../../components/AppIcon.vue'
 import BaseDrawer from '../../components/BaseDrawer.vue'
 import PagerBar from '../../components/PagerBar.vue'
 import StateBlock from '../../components/StateBlock.vue'
 import {
-  createCouponActivity, getCouponActivities, issueCoupons, updateCouponActivityStatus
+  createCouponActivity, findMembersByPhone, findMembersByUsername, getCouponActivities, issueCoupons,
+  updateCouponActivityStatus
 } from '../../api/membership.js'
 import { useResource } from '../../composables/useResource.js'
 import { pageData } from '../../utils/api.js'
@@ -189,11 +189,18 @@ async function submitStatus() {
 }
 
 const issueOpen = ref(false)
-const searchPrefix = ref('')
-const matches = ref([])
-async function findMembers() {
-  try { matches.value = (await http.get('/membership/member-search', { params: {prefix:searchPrefix.value} })).data.data }
-  catch (e) { issueError.value = e.response?.data?.message || e.message }
+const searchText = ref('')
+const searchType = ref('username')
+const { data: matches, error: searchError, loading: searching, loaded: searched, load: searchMembers,
+  reset: resetMemberSearch } = useResource(async (type, term) => {
+  const response = type === 'phone' ? await findMembersByPhone(term) : await findMembersByUsername(term)
+  return response.data.data
+})
+
+function findMembers() {
+  if (!searchText.value) return
+  resetMemberSearch()
+  searchMembers(searchType.value, searchText.value)
 }
 function selectMember(id) {
   const ids = new Set(issueInput.value.split(/[,\s]+/).filter(Boolean))
@@ -206,13 +213,21 @@ const issueError = ref('')
 const issuing = ref(false)
 
 function openIssue(activity) {
-  if (activity.status !== 'ACTIVE') return
+  if (!canIssue(activity)) return
   issueTarget.value = activity
-  searchPrefix.value = ''
-  matches.value = []
+  searchText.value = ''
+  searchType.value = 'username'
+  resetMemberSearch()
   issueInput.value = ''
   issueError.value = ''
   issueOpen.value = true
+}
+
+function canIssue(activity) {
+  const now = Date.now()
+  return !activity.selfClaimOnly && activity.status === 'ACTIVE'
+    && Date.parse(activity.validFrom) <= now && now < Date.parse(activity.validTo)
+    && activity.issuedCount < activity.totalQuota
 }
 
 function parseUserIds(text) {
@@ -307,8 +322,9 @@ onMounted(loadPage)
                 </span>
               </td>
               <td class="actions">
-                <button class="link-btn" type="button" :disabled="activity.status !== 'ACTIVE'"
-                  :title="activity.status === 'ACTIVE' ? '发放优惠券' : '仅进行中的活动可发券'" @click="openIssue(activity)">
+                <span v-if="activity.selfClaimOnly" class="cell-sub">会员自行领取</span>
+                <button v-else class="link-btn" type="button" :disabled="!canIssue(activity)"
+                  :title="canIssue(activity) ? '发放优惠券' : '活动当前不可发券'" @click="openIssue(activity)">
                   发券
                 </button>
                 <button class="link-btn" type="button" :disabled="activity.status === 'ENDED'"
@@ -438,8 +454,17 @@ onMounted(loadPage)
         活动 <b>{{ issueTarget?.activityName }}</b> · 已发 {{ issueTarget?.issuedCount }} / {{ issueTarget?.totalQuota }}
       </p>
       <div class="field">
-        <label>按账号前缀查找 <input v-model="searchPrefix" placeholder="会员登录账号"></label>
-          <button class="btn" type="button" @click="findMembers">查找会员</button>
+        <label for="issue-search-type">会员查找方式</label>
+        <select id="issue-search-type" v-model="searchType" class="control" @change="searchText = ''; resetMemberSearch()">
+          <option value="username">登录账号前缀</option>
+          <option value="phone">完整手机号</option>
+        </select>
+        <label for="issue-search">查找会员</label>
+        <input id="issue-search" v-model.trim="searchText" class="control"
+          :type="searchType === 'phone' ? 'tel' : 'text'" @input="resetMemberSearch" @keydown.enter.prevent="findMembers">
+          <button class="btn" type="button" :disabled="!searchText || searching" @click="findMembers">查找会员</button>
+          <p v-if="searchError" class="form-error" role="alert">{{ errorMessage(searchError) }}</p>
+          <p v-else-if="searched && !matches?.length" role="status">没有匹配的会员</p>
           <button v-for="member in matches" :key="member.id" type="button" class="chip" @click="selectMember(member.id)">
             {{ member.username }} · #{{ member.id }} · {{ member.memberLevel }}
           </button>

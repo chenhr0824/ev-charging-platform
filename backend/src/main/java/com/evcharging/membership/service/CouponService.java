@@ -40,7 +40,7 @@ import java.util.UUID;
 public class CouponService {
     private static final Set<String> ISSUE_STATUSES = Set.of("UNUSED", "USED", "EXPIRED", "REVOKED");
     private static final Set<String> ACTIVITY_STATUSES = Set.of("DRAFT", "ACTIVE", "PAUSED", "ENDED");
-    private static final Set<String> LEVELS = Set.of("NORMAL", "SILVER", "GOLD", "PLATINUM");
+    static final Set<String> MEMBER_LEVELS = Set.of("NORMAL", "SILVER", "GOLD", "PLATINUM");
     private final CouponMapper mapper;
     private final IdentityFacade identity;
 
@@ -70,11 +70,11 @@ public class CouponService {
         if (level == null) {
             throw BusinessException.notFound("会员不存在");
         }
-        var now = Instant.now();
+        var now = utcNow();
         var requestedAmount = orderAmount;
-        var items = mapper.pageCoupons(actor.memberUserId(), status, offset, pageSize).stream()
-                .map(issue -> view(issue, level, stationId, requestedAmount, now)).toList();
-        return new PageResult<>(items, mapper.countCoupons(actor.memberUserId(), status), page, pageSize);
+        var items = mapper.pageCoupons(actor.memberUserId(), status, now, offset, pageSize).stream()
+                .map(issue -> view(issue, level, stationId, requestedAmount, instant(now))).toList();
+        return new PageResult<>(items, mapper.countCoupons(actor.memberUserId(), status, now), page, pageSize);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -102,7 +102,7 @@ public class CouponService {
         if (!validFrom.isBefore(validTo)) {
             throw timeError();
         }
-        if (draft.targetMemberLevel() != null && !LEVELS.contains(draft.targetMemberLevel())) {
+        if (draft.targetMemberLevel() != null && !MEMBER_LEVELS.contains(draft.targetMemberLevel())) {
             throw BusinessException.invalid("targetMemberLevel 无效");
         }
         checkDescription(draft.targetRule());
@@ -182,6 +182,9 @@ public class CouponService {
             members.add(member);
         }
         var activity = requireActivity(activityId, true);
+        if ("WELCOME".equals(activity.campaignKey())) {
+            throw BusinessException.conflict("STATE_CONFLICT", "新人券由完成实名及绑车的会员自行领取");
+        }
         var now = utcNow();
         if (!"ACTIVE".equals(activity.status()) || now.isBefore(activity.validFrom())
                 || !now.isBefore(activity.validTo())
@@ -357,16 +360,19 @@ public class CouponService {
                 activity.thresholdAmount(), activity.applicableStationId(), activity.targetMemberLevel(),
                 activity.targetFleetId(), activity.targetUserId(), activity.targetRule(), instant(activity.validFrom()),
                 instant(activity.validTo()), activity.totalQuota(), activity.issuedCount(), activity.redeemedCount(), activity.redeemRule(),
-                activity.status(), activity.createdBy(), instant(activity.createdAt()), instant(activity.updatedAt()));
+                activity.status(), activity.createdBy(), instant(activity.createdAt()), instant(activity.updatedAt()),
+                "WELCOME".equals(activity.campaignKey()));
     }
 
     private static Coupon view(IssueRow issue, String memberLevel, Long stationId, BigDecimal amount, Instant at) {
         var reason = stationId == null || amount == null ? null
                 : unavailableReason(issue, memberLevel, stationId, amount, at);
         Boolean eligible = stationId == null || amount == null ? null : reason == null;
+        String status = "UNUSED".equals(issue.status()) && !at.isBefore(instant(issue.validTo()))
+                ? "EXPIRED" : issue.status();
         return new Coupon(issue.id(), issue.activityId(), issue.userId(), issue.couponCode(),
                 issue.faceValueSnapshot(), issue.thresholdSnapshot(), instant(issue.validFrom()), instant(issue.validTo()),
-                issue.applicableStationIdSnapshot(), issue.targetMemberLevelSnapshot(), issue.status(),
+                issue.applicableStationIdSnapshot(), issue.targetMemberLevelSnapshot(), status,
                 instant(issue.issuedAt()), eligible, reason);
     }
 

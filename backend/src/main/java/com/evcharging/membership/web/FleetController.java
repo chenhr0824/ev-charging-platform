@@ -4,6 +4,7 @@ import com.evcharging.common.ApiResponse;
 import com.evcharging.common.BusinessException;
 import com.evcharging.common.PageResult;
 import com.evcharging.membership.dto.FleetUsage;
+import com.evcharging.membership.dto.FleetBill;
 import com.evcharging.membership.dto.FleetView;
 import com.evcharging.membership.dto.MemberProfile;
 import com.evcharging.membership.service.FleetService;
@@ -72,6 +73,14 @@ public class FleetController {
         MembershipWeb.query(query, "period");
         return ok(service.usage(identity.currentActor(), MembershipWeb.positiveId(fleetId, "fleetId"),
                 yearMonth(query.getFirst("period"))));
+    }
+
+    @GetMapping("/bill")
+    ApiResponse<FleetBill> bill(@PathVariable Long fleetId, @RequestParam MultiValueMap<String, String> query) {
+        MembershipWeb.query(query, "period", "page", "pageSize");
+        var page = MembershipWeb.page(query);
+        return ok(service.bill(identity.currentActor(), MembershipWeb.positiveId(fleetId, "fleetId"),
+                yearMonth(query.getFirst("period")), page.page(), page.pageSize(), page.offset()));
     }
 
     private static YearMonth yearMonth(String period) {
