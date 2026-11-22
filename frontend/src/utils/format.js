@@ -110,12 +110,11 @@ export function fromShanghaiInput(value) {
 }
 
 export function isoDateOnly(dateValue) {
-  return `${dateValue.getFullYear()}-${pad(dateValue.getMonth() + 1)}-${pad(dateValue.getDate())}`
+  return shanghaiInputValue(dateValue).slice(0, 10)
 }
 
 export function currentPeriod() {
-  const now = new Date()
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`
+  return todayInput().slice(0, 7)
 }
 
 export function monthStartInput() {
@@ -136,17 +135,17 @@ export function periodLabel(period) {
 export function monthLabel(value) {
   const dateValue = parseDate(`${value}-01T00:00:00+08:00`)
   if (!dateValue) return value
-  return `${dateValue.getMonth() + 1} 月`
+  return `${Number(value.slice(5, 7))} 月`
 }
 
 export function lastMonths(count) {
   const result = []
-  const now = new Date()
+  const now = new Date(todayInput() + "T00:00:00Z")
   for (let index = count - 1; index >= 0; index -= 1) {
-    const dateValue = new Date(now.getFullYear(), now.getMonth() - index, 1)
+    const dateValue = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - index, 1))
     result.push({
-      key: `${dateValue.getFullYear()}-${pad(dateValue.getMonth() + 1)}`,
-      label: `${dateValue.getMonth() + 1} 月`,
+      key: `${dateValue.getUTCFullYear()}-${pad(dateValue.getUTCMonth() + 1)}`,
+      label: `${dateValue.getUTCMonth() + 1} 月`,
       current: index === 0
     })
   }
@@ -155,12 +154,12 @@ export function lastMonths(count) {
 
 export function lastDays(count) {
   const result = []
-  const now = new Date()
+  const now = new Date(todayInput() + "T00:00:00Z")
   for (let index = count - 1; index >= 0; index -= 1) {
-    const dateValue = new Date(now.getFullYear(), now.getMonth(), now.getDate() - index)
+    const dateValue = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - index))
     result.push({
       key: isoDateOnly(dateValue),
-      label: `${dateValue.getMonth() + 1}/${dateValue.getDate()}`
+      label: `${dateValue.getUTCMonth() + 1}/${dateValue.getUTCDate()}`
     })
   }
   return result

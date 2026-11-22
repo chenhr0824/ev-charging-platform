@@ -6,7 +6,7 @@
     <sql id="columns">
         id, order_no, user_id, vehicle_id, gun_id, station_id_snapshot, operator_id_snapshot,
         fleet_id_snapshot, quota_period_start, quota_reserved_amount, start_time, end_time,
-        energy_kwh, start_soc, end_soc, status, total_amount, discount_amount, payable_amount,
+        last_meter_at, energy_kwh, start_soc, end_soc, status, total_amount, discount_amount, payable_amount,
         created_at, updated_at
     </sql>
 
@@ -59,6 +59,10 @@
         SELECT COUNT(*) FROM charging_order
         <include refid="filters"/>
     </select>
+
+    <update id="updateMeter">
+        UPDATE charging_order SET last_meter_at = #{lastMeterAt}, energy_kwh = #{energyKwh} WHERE id = #{id}
+    </update>
 
     <update id="updateAfterStop">
         UPDATE charging_order

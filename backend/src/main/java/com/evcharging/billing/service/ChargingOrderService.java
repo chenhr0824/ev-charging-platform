@@ -30,6 +30,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -77,11 +78,11 @@ public class ChargingOrderService {
         this.clock = clock;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order start(CurrentActor actor, BillingRequests.StartOrder request) {
         access.requireOrdersSelf(actor);
         if (actor.memberUserId() == null) {
-            throw BusinessException.forbidden("当前账号没有会员身份，不能开充");
+            throw BusinessException.forbidden("MEMBER_REQUIRED", "当前账号没有会员身份，不能开充");
         }
         Instant now = clock.instant();
         LocalDate periodStart = now.atZone(TimeSupport.SHANGHAI).toLocalDate().withDayOfMonth(1);
@@ -148,19 +149,49 @@ public class ChargingOrderService {
         return orderView(order);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order stop(CurrentActor actor, long orderId, BillingRequests.StopOrder request) {
+        return finish(actor, orderId, request, false);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BillingViews.Order recordMeter(CurrentActor actor, long orderId, BillingRequests.MeterReading reading) {
+        access.requireBillingManage(actor);
+        ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
+        access.requireRead(actor, order);
+        LocalDateTime at = TimeSupport.toDatabase(reading.collectedAt().toInstant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
+        if (!"CHARGING".equals(order.status) || !at.isAfter(order.startTime)
+                || at.isAfter(TimeSupport.toDatabase(clock.instant()))
+                || reading.energyKwh().compareTo(order.energyKwh) < 0
+                || (order.lastMeterAt != null && (at.isBefore(order.lastMeterAt)
+                || (at.equals(order.lastMeterAt) && reading.energyKwh().compareTo(order.energyKwh) != 0)))) {
+            throw BusinessException.conflict("STATE_CONFLICT", "读数状态、电量或时间顺序无效");
+        }
+        order.lastMeterAt = at;
+        order.energyKwh = reading.energyKwh();
+        orderMapper.updateMeter(order);
+        return orderView(orderMapper.selectById(orderId));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BillingViews.Order disconnect(CurrentActor actor, long orderId) {
+        access.requireBillingManage(actor);
+        return finish(actor, orderId, null, true);
+    }
+
+    private BillingViews.Order finish(CurrentActor actor, long orderId, BillingRequests.StopOrder request,
+                                      boolean disconnected) {
         ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
         access.requireRead(actor, order);
         if (!"CHARGING".equals(order.status)) {
             throw BusinessException.conflict("STATE_CONFLICT", "只有充电中的订单可以结束");
         }
         Instant start = TimeSupport.toInstant(order.startTime);
-        Instant end = clock.instant();
+        Instant end = disconnected && order.lastMeterAt != null ? TimeSupport.toInstant(order.lastMeterAt) : clock.instant();
         if (!end.isAfter(start)) {
             end = start.plusMillis(1);
         }
-        BigDecimal energy = meter.readEndEnergy(order, end);
+        BigDecimal energy = order.lastMeterAt != null || disconnected ? order.energyKwh : meter.readEndEnergy(order, end);
         ChargingRuleService.PricingContext pricing =
                 ruleService.loadPricingContext(order.stationIdSnapshot, start, end);
         BillingCalculator.Result result = calculator.calculate(start, end, energy,
@@ -181,7 +212,7 @@ public class ChargingOrderService {
         }
 
         BigDecimal discount = BigDecimal.ZERO.setScale(2);
-        if (request != null && request.couponIssueId() != null) {
+        if (result.totalAmount().signum() > 0 && request != null && request.couponIssueId() != null) {
             MemberPort.CouponResult coupon = memberPort.redeemCoupon(order.userId, order.id,
                     order.stationIdSnapshot, request.couponIssueId(), result.totalAmount(), end, actor);
             discount = coupon.discountAmount().setScale(2, RoundingMode.HALF_UP);
@@ -211,7 +242,7 @@ public class ChargingOrderService {
         }
         detailMapper.insertBatch(details);
 
-        order.status = payable.signum() == 0 ? "PAID" : "PENDING_PAYMENT";
+        order.status = disconnected ? "REVIEWING" : (payable.signum() == 0 ? "PAID" : "PENDING_PAYMENT");
         order.totalAmount = result.totalAmount();
         order.discountAmount = discount;
         order.payableAmount = payable;
@@ -222,7 +253,7 @@ public class ChargingOrderService {
         return orderView(orderMapper.selectById(orderId));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order cancel(CurrentActor actor, long orderId, BillingRequests.CancelOrder request) {
         ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
         access.requireRead(actor, order);
@@ -259,7 +290,7 @@ public class ChargingOrderService {
         return new PageResult<>(items, total, currentPage, size);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order review(CurrentActor actor, long orderId, BillingRequests.Review request) {
         access.requireBillingManage(actor);
         ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);

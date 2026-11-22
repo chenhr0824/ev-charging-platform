@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd"><mapper namespace="com.evcharging.monitoring.mapper.MaintenanceWorkOrderMapper">
+    <!-- active_alarm_id 为 STORED 生成列，由数据库按 status 自动维护 -->
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO maintenance_work_order
+            (work_order_no, alarm_id, assignee_account_id, assigned_at,
+             accepted_at, arrived_at, repaired_at, verified_at, closed_at,
+             replaced_parts, repair_result, status)
+        VALUES
+            (#{workOrderNo}, #{alarmId}, #{assigneeAccountId}, #{assignedAt},
+             #{acceptedAt}, #{arrivedAt}, #{repairedAt}, #{verifiedAt}, #{closedAt},
+             #{replacedParts}, #{repairResult}, #{status})
+    </insert>
+
+    <select id="findById" resultType="com.evcharging.monitoring.entity.MaintenanceWorkOrder">
+        SELECT * FROM maintenance_work_order WHERE id = #{id}
+    </select>
+
+    <select id="findActiveByAlarmId" resultType="com.evcharging.monitoring.entity.MaintenanceWorkOrder">
+        SELECT * FROM maintenance_work_order WHERE active_alarm_id = #{alarmId} LIMIT 1
+    </select>
+
+    <select id="findByAlarmId" resultType="com.evcharging.monitoring.entity.MaintenanceWorkOrder">
+        SELECT * FROM maintenance_work_order WHERE alarm_id = #{alarmId} ORDER BY assigned_at
+    </select>
+
+    <sql id="pageWhere">
+        <where>
+            <if test="alarmId != null">AND alarm_id = #{alarmId}</if>
+            <if test="assigneeAccountId != null">AND assignee_account_id = #{assigneeAccountId}</if>
+            <if test="status != null and status != ''">AND status = #{status}</if>
+              <if test="operatorIds != null">
+                  <choose>
+                      <when test="operatorIds.size() > 0">
+                  AND alarm_id IN (
+                      SELECT a.id FROM device_alarm a
+                      JOIN station s ON s.id = a.station_id_snapshot
+                      WHERE s.operator_id IN
+                      <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                  )
+                      </when>
+                      <otherwise>AND 1 = 0</otherwise>
+                  </choose>
+              </if>
+        </where>
+    </sql>
+
+    <select id="findPage" resultType="com.evcharging.monitoring.entity.MaintenanceWorkOrder">
+        SELECT * FROM maintenance_work_order
+        <include refid="pageWhere"/>
+        ORDER BY assigned_at DESC, id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM maintenance_work_order
+        <include refid="pageWhere"/>
+    </select>
+
+    <!-- 只更新本次流转涉及的时间节点，未传的保持原值 -->
+    <update id="updateStatus">
+        UPDATE maintenance_work_order
+        <set>
+            status = #{status},
+            <if test="acceptedAt != null">accepted_at = #{acceptedAt},</if>
+            <if test="arrivedAt != null">arrived_at = #{arrivedAt},</if>
+            <if test="repairedAt != null">repaired_at = #{repairedAt},</if>
+            <if test="verifiedAt != null">verified_at = #{verifiedAt},</if>
+            <if test="closedAt != null">closed_at = #{closedAt},</if>
+            <if test="repairResult != null">repair_result = #{repairResult},</if>
+            <if test="replacedParts != null">replaced_parts = #{replacedParts},</if>
+        </set>
+         WHERE id = #{id}
+           AND status = #{expectedStatus}
+    </update>
+
+    <select id="countAccountRole" resultType="int">
+        SELECT COUNT(*)
+          FROM sys_user_role ur
+          JOIN sys_role r ON r.id = ur.role_id
+         WHERE ur.account_id = #{accountId}
+           AND r.role_code = #{roleCode}
+           AND r.status = 'ACTIVE'
+    </select>
+
+    <select id="countActiveAccount" resultType="int">
+        SELECT COUNT(*) FROM sys_account WHERE id = #{accountId} AND status = 'ACTIVE'
+    </select>
+
+    <select id="existsRoleCode" resultType="int">
+        SELECT COUNT(*) FROM sys_role WHERE role_code = #{roleCode} AND status = 'ACTIVE'
+    </select>
+
+    <select id="existsRoleTable" resultType="int">
+        SELECT COUNT(*)
+          FROM information_schema.tables
+         WHERE table_schema = DATABASE()
+           AND table_name = 'sys_user_role'
+    </select>
+</mapper>

@@ -45,7 +45,7 @@ class MembershipProductionMySqlTest {
         assertEquals(expectedDir.replace('/', '\\').replaceAll("\\\\+$", "").toLowerCase(),
                 jdbc.queryForObject("SELECT @@datadir", String.class).replace('/', '\\').replaceAll("\\\\+$", "").toLowerCase());
         assertEquals(expectedUuid, jdbc.queryForObject("SELECT @@server_uuid", String.class));
-        assertTrue(jdbc.queryForObject("SELECT @@version", String.class).startsWith("8.4."));
+        assertTrue(jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0].equals("8.0.44"));
         assertEquals("ev_charging", jdbc.queryForObject("SELECT DATABASE()", String.class));
 
         var initial = mvc.perform(get("/api/auth/csrf")).andExpect(status().isOk()).andReturn();

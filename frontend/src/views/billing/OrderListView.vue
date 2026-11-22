@@ -8,7 +8,7 @@
             <h2>充电订单</h2>
             <p class="subtitle">开充 → 结束计费 → 余额支付 → 计费明细</p>
           </div>
-          <el-button v-if="canStart" type="primary" @click="startVisible = true">扫码开充（演示）</el-button>
+          <el-button v-if="actor?.memberUserId" type="primary" @click="openStart()">选择设备开充</el-button>
         </div>
       </template>
 
@@ -79,38 +79,44 @@
 
     <el-dialog v-model="startVisible" title="开始充电（演示）" width="26rem">
       <el-form label-width="6rem">
-        <el-form-item label="充电枪 ID">
-          <el-input-number v-model="startForm.gunId" :min="1" />
+        <el-form-item label="场站">
+          <el-select v-model="selectedStation" @change="loadGuns">
+            <el-option v-for="s in stations" :key="s.id" :label="s.stationName" :value="s.id"/>
+          </el-select>
         </el-form-item>
-        <el-form-item label="车辆 ID">
-          <el-input-number v-model="startForm.vehicleId" :min="1" />
+        <el-form-item label="空闲充电枪">
+          <el-select v-model="startForm.gunId" placeholder="请选择空闲枪" no-data-text="本站暂无可启动的枪">
+            <el-option v-for="g in guns" :key="g.id" :label="g.gunCode" :value="g.id"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="绑定车辆">
+          <el-select v-model="startForm.vehicleId" no-data-text="请先绑定车辆">
+            <el-option v-for="v in vehicles" :key="v.id" :value="v.id" :label="v.model + ' · ' + v.plateMask"/>
+          </el-select>
         </el-form-item>
       </el-form>
-      <p class="dialog-hint">
-        后端会校验枪可用、车辆有效绑定和本月额度。开充产生的设备占用与余额扣款需 A/D 模块
-        Facade 接入，当前演示使用只读校验和模拟钱包。
-      </p>
+
       <template #footer>
         <el-button @click="startVisible = false">取消</el-button>
-        <el-button type="primary" :loading="starting" @click="start">开始充电</el-button>
+        <el-button type="primary" :disabled="!startForm.gunId || !startForm.vehicleId" :loading="starting" @click="start">开始充电</el-button>
       </template>
     </el-dialog>
   </section>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
-  ElButton, ElCard, ElDatePicker, ElDialog, ElForm, ElFormItem, ElInput, ElInputNumber,
+  ElButton, ElCard, ElDatePicker, ElDialog, ElForm, ElFormItem, ElInput,
   ElMessage, ElOption, ElPagination, ElSelect, ElTable, ElTableColumn, ElTag
 } from 'element-plus'
 import BillingNav from '../../components/billing/BillingNav.vue'
+import { actor } from '../../session'
+import http from '../../api/http'
 import { listOrders, startOrder } from '../../api/billing'
-import { actor } from '../../session.js'
 
 const router = useRouter()
-const canStart = computed(() => (actor.value?.permissions ?? []).includes('orders:self'))
 const statusText = {
   CHARGING: '充电中',
   PENDING_PAYMENT: '待支付',
@@ -134,7 +140,46 @@ const pageSize = ref(20)
 const loading = ref(false)
 const startVisible = ref(false)
 const starting = ref(false)
-const startForm = reactive({ gunId: 1, vehicleId: 1 })
+const route = useRoute()
+const stations = ref([]), guns = ref([]), vehicles = ref([]), selectedStation = ref(null)
+async function pages(path, params = {}) {
+  const rows = []
+  for (let page = 1; ; page++) {
+    const {data: {data}} = await http.get(path, {params:{...params,page,pageSize:100}})
+    rows.push(...data.items)
+    if (!data.items.length || rows.length >= Number(data.total)) return rows
+  }
+}
+async function loadGuns(id) {
+  startForm.gunId = undefined
+  guns.value = []
+  try {
+    const rows = await pages('/stations/' + id + '/guns', {available:true})
+    if (selectedStation.value === id) {
+      guns.value = rows.filter(g => g.available)
+      startForm.gunId = guns.value[0]?.id
+    }
+  } catch (e) { ElMessage.error(e.response?.data?.message || e.message) }
+}
+async function openStart(id, gunId) {
+  startVisible.value = true
+  try {
+    const [sites, cars] = await Promise.all([pages('/stations'), pages('/me/vehicles')])
+    stations.value = sites
+    vehicles.value = cars.filter(v => v.status === 'ACTIVE')
+    startForm.vehicleId = vehicles.value[0]?.id
+    selectedStation.value = id == null ? sites[0]?.id : sites.find(s => String(s.id) === String(id))?.id
+    startForm.gunId = undefined
+    guns.value = []
+    if (id != null && !selectedStation.value) throw new Error('扫码场站不可用')
+    if (selectedStation.value) await loadGuns(selectedStation.value)
+    if (gunId != null) {
+      startForm.gunId = guns.value.find(g => String(g.id) === String(gunId))?.id
+      if (!startForm.gunId) ElMessage.warning('扫码充电枪当前不可用')
+    }
+  } catch (e) { ElMessage.error(e.response?.data?.message || e.message) }
+}
+const startForm = reactive({ gunId: undefined, vehicleId: undefined })
 
 function formatTime(value) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '-'
@@ -193,7 +238,10 @@ async function start() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  if (actor.value?.memberUserId && route.query.station) openStart(route.query.station, route.query.gun)
+})
 </script>
 
 <style scoped>

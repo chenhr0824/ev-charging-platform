@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../../components/AppIcon.vue'
 import { signIn, signedInDestination } from '../../session.js'
+import { demoAccounts } from '../../utils/labels.js'
 import { errorMessage } from '../../utils/apiError.js'
 
 const route = useRoute()
@@ -55,7 +56,7 @@ async function submit() {
         <div class="mark"><AppIcon name="bolt" :size="22" /></div>
         <div>
           <div class="wm-name">充电桩运营服务平台</div>
-          <div class="wm-sub">会员能量台账</div>
+
         </div>
       </div>
 
@@ -93,20 +94,14 @@ async function submit() {
         </svg>
       </div>
 
-      <div class="login-tag">会员与能源运营，<em>一笔一账</em>清晰可溯。</div>
-      <p class="login-lede">会员档案、车辆绑定、钱包流水与优惠券核销统一管理；余额与额度实时核算，券规则快照防重复核销。</p>
-      <div class="login-status">
-        <span class="lamp"><i />会话服务端管理</span>
-        <span class="lamp"><i />敏感字段加密脱敏</span>
-        <span class="lamp"><i />角色权限分级</span>
-      </div>
-      <div class="login-foot">数据库课程设计 · D 用户与会员运营 · 演示库</div>
+      <div class="login-tag">新能源汽车充电服务</div>
+      <p class="login-lede">查询电站、启动充电，查看订单、余额与发票。</p>
     </div>
 
     <div class="login-panel">
       <div class="login-card">
         <h1>账号登录</h1>
-        <p class="sub">使用平台账号登录，会话与权限由服务端统一校验。</p>
+
         <form class="login-form" aria-label="账号登录" :aria-busy="pending" @submit.prevent="submit">
           <div class="field">
             <label for="login-username">用户名</label>
@@ -118,19 +113,33 @@ async function submit() {
             <input id="login-password" v-model="password" class="control" name="password" type="password"
               autocomplete="current-password" maxlength="72" required />
           </div>
-          <div class="login-err" role="alert">{{ message }}</div>
+          <div v-if="message" class="login-err" role="alert">{{ message }}</div>
           <button class="btn btn-primary" type="submit" :disabled="pending">
             {{ pending ? '登录中…' : '登录' }}
           </button>
         </form>
-        <div class="login-demo">
-          演示账号（统一密码 <b class="mono">Demo123!</b>）：
-          <button class="link-btn" type="button" @click="fill('demo_owner_01')">demo_owner_01</button>（车主）·
-          <button class="link-btn" type="button" @click="fill('demo_fleet_01')">demo_fleet_01</button>（车队）·
-          <button class="link-btn" type="button" @click="fill('demo_staff_04')">demo_staff_04</button>（管理员）。<br />
-          仅用于隔离演示库，需导入 <b class="mono">membership_rbac.sql</b> 并以 demo profile 启动后端；数据为虚构样例，充值为模拟入账。
-        </div>
+        <RouterLink class="register-link" to="/register">注册车主账号 <AppIcon name="arrowRight" :size="14"/></RouterLink>
+        <fieldset class="demo-roles">
+          <legend>使用演示账号</legend>
+          <div class="role-grid">
+            <button v-for="account in demoAccounts" :key="account.accountId" type="button"
+              :aria-pressed="username === account.label" @click="fill(account.label)">{{ account.kind }}</button>
+          </div>
+          <p>演示密码 <code>Demo123!</code></p>
+        </fieldset>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.login-card h1 { margin-bottom:24px }
+.register-link { display:flex; align-items:center; justify-content:center; gap:6px; margin:14px 0 28px; font-weight:600; text-decoration:none }
+.demo-roles { border:0; border-top:1px solid var(--rule-2); margin:0; padding:12px 0 0 }
+.demo-roles legend { padding:0 10px 0 0; color:var(--muted); font-weight:600 }
+.role-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.role-grid button { min-height:38px; border-radius:8px; border:1px solid var(--rule-2); color:var(--ink-2); background:white; font-weight:600 }
+.role-grid button:hover,.role-grid button[aria-pressed=true] { background:var(--charge-100); color:var(--pine-800); border-color:var(--charge) }
+.demo-roles p { margin-top:12px; color:var(--muted); font-size:12px }
+.demo-roles code { font-family:var(--mono) }
+</style>

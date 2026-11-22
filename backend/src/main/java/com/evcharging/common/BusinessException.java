@@ -39,6 +39,10 @@ public class BusinessException extends RuntimeException {
         return new BusinessException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", message);
     }
 
+    public static BusinessException forbidden(String code, String message) {
+        return new BusinessException(HttpStatus.FORBIDDEN, code, message);
+    }
+
     public static BusinessException forbidden(String message) {
         return new BusinessException(HttpStatus.FORBIDDEN, "FORBIDDEN", message);
     }

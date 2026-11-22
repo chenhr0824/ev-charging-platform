@@ -1,23 +1,5 @@
 import http from './http'
 
-let csrfToken = null
-let csrfPromise = null
-
-async function csrf(force = false) {
-  if (csrfToken && !force) return csrfToken
-  if (!csrfPromise || force) {
-    csrfPromise = http.get('/auth/csrf')
-      .then((response) => {
-        const body = response.data
-        if (body.code !== 'OK') throw new Error(body.message || '获取 CSRF 令牌失败')
-        csrfToken = body.data.token
-        return csrfToken
-      })
-      .finally(() => { csrfPromise = null })
-  }
-  return csrfPromise
-}
-
 function unwrap(response) {
   const body = response.data
   if (!body || body.code !== 'OK') {
@@ -36,35 +18,21 @@ function normalizeError(error) {
   return wrapped
 }
 
-async function get(url, params, retry = true) {
-  try {
-    return unwrap(await http.get(url, { params }))
-  } catch (error) {
-    if (error.response?.status === 403 && retry) {
-      csrfToken = null
-      await csrf(true)
-      return get(url, params, false)
-    }
-    throw normalizeError(error)
-  }
+async function get(url, params) {
+  try { return unwrap(await http.get(url, { params })) }
+  catch (error) { throw normalizeError(error) }
 }
 
-async function post(url, data, retry = true) {
-  const token = await csrf()
-  try {
-    return unwrap(await http.post(url, data, { headers: { 'X-CSRF-TOKEN': token } }))
-  } catch (error) {
-    if (error.response?.status === 403 && retry) {
-      csrfToken = null
-      return post(url, data, false)
-    }
-    throw normalizeError(error)
-  }
+async function post(url, data) {
+  try { return unwrap(await http.post(url, data)) }
+  catch (error) { throw normalizeError(error) }
 }
 
 export const listOrders = (params) => get('/orders', params)
 export const getOrder = (orderId) => get(`/orders/${orderId}`)
 export const startOrder = (body) => post('/orders', body)
+export const reportMeter = (id, body) => post(`/orders/${id}/meter`, body)
+export const disconnectOrder = id => post(`/orders/${id}/disconnect`, {})
 export const stopOrder = (orderId, body = {}) => post(`/orders/${orderId}/stop`, body)
 export const cancelOrder = (orderId, body) => post(`/orders/${orderId}/cancel`, body)
 export const listBillingDetails = (orderId, params) => get(`/orders/${orderId}/billing-details`, params)
@@ -74,7 +42,7 @@ export const listRefunds = (orderId, params) => get(`/orders/${orderId}/refunds`
 export const refundPayment = (paymentId, body) => post(`/payments/${paymentId}/refunds`, body)
 export const reviewOrder = (orderId, body) => post(`/orders/${orderId}/review`, body)
 
-export const listTimePeriods = () => get('/charging-time-periods')
+export const listTimePeriods = stationId => get('/charging-time-periods', { stationId })
 export const listRules = (params) => get('/charging-rules', params)
 export const createRule = (body) => post('/charging-rules', body)
 export const getBillingSummary = (params) => get('/billing/summary', params)

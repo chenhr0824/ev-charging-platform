@@ -19,7 +19,7 @@ const searchInput = ref(null)
 const couponCount = ref(0)
 const signingOut = ref(false)
 
-const isLogin = computed(() => route.name === 'login')
+const isLogin = computed(() => route.name === 'login' || route.name === 'register')
 const permissions = computed(() => actor.value?.permissions ?? [])
 const can = (permission) => permissions.value.includes(permission)
 const homeTarget = computed(() => homeForActor(actor.value))
@@ -36,7 +36,7 @@ const accountName = computed(() => {
 })
 const accountSub = computed(() => {
   if (!actor.value) return '会话未建立'
-  return actorRoles.value.map((role) => role.code).join(' · ') || 'NO ROLE'
+  return actorRoles.value.map((role) => role.label).join(' · ') || '暂无角色'
 })
 const permissionSummary = computed(() => {
   const labels = permissions.value.map(permissionLabel)
@@ -51,7 +51,7 @@ const navGroups = computed(() => {
   for (const record of router.getRoutes()) {
     const meta = record.meta ?? {}
     if (!meta.group || meta.nav === false || record.path.includes(':')) continue
-    if (meta.permission && !can(meta.permission)) continue
+    if (meta.permission && !(meta.anyPermissions ?? [meta.permission]).some(can)) continue
     const item = {
       key: record.name,
       label: meta.navLabel ?? meta.title ?? String(record.name),
@@ -60,7 +60,7 @@ const navGroups = computed(() => {
       match: [record.name, ...(meta.navMatch ?? [])],
       order: meta.navOrder ?? 99
     }
-    if (record.name === 'coupons') item.badge = couponCount.value
+    if (record.name === 'coupons') item.badge = couponCount.value ? '新' : null
     if (!byGroup.has(meta.group)) byGroup.set(meta.group, [])
     byGroup.get(meta.group).push(item)
   }
@@ -109,9 +109,13 @@ async function loadCouponCount() {
     couponCount.value = 0
     return
   }
+  const accountId = actor.value?.accountId
   try {
     const { data } = await getCoupons({ status: 'UNUSED', page: 1, pageSize: 1 })
-    couponCount.value = data.data?.total ?? 0
+    const latest = data.data?.items?.[0]?.id
+    const storageKey = 'ev:last-seen-coupon:' + accountId
+    if (accountId !== actor.value?.accountId) return
+    couponCount.value = latest && BigInt(latest) > BigInt(localStorage.getItem(storageKey) || 0) ? 1 : 0
   } catch {
     couponCount.value = 0
   }
@@ -131,7 +135,7 @@ async function exit() {
 }
 
 function onSessionExpired() {
-  if (route.name === 'login') return
+  if (route.name === 'login' || route.name === 'register') return
   searchOpen.value = false
   bellOpen.value = false
   navOpen.value = false
@@ -161,12 +165,14 @@ watch(() => route.fullPath, () => {
 watch(actor, loadCouponCount, { immediate: true })
 
 onMounted(() => {
+  window.addEventListener('ev:coupons-viewed', loadCouponCount)
   window.addEventListener('ev:session-expired', onSessionExpired)
   document.addEventListener('click', onDocumentClick)
   document.addEventListener('keydown', onDocumentKeydown)
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('ev:coupons-viewed', loadCouponCount)
   window.removeEventListener('ev:session-expired', onSessionExpired)
   document.removeEventListener('click', onDocumentClick)
   document.removeEventListener('keydown', onDocumentKeydown)
@@ -174,14 +180,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-if="!route.name" class="boot-screen">
-    <div>
-      <span class="mark"><AppIcon name="bolt" :size="22" /></span>
-      <p>正在恢复会话…</p>
-    </div>
-  </div>
-
-  <RouterView v-else-if="isLogin" />
+  <RouterView v-if="isLogin" />
 
   <div v-else class="app">
     <aside id="app-rail" class="rail" :class="{ open: navOpen }" aria-label="主导航">

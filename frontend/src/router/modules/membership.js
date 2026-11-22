@@ -10,6 +10,10 @@ import RolesView from '../../views/membership/RolesView.vue'
 import ForbiddenView from '../../views/membership/ForbiddenView.vue'
 
 export default [
+  { path:'/service-requests', name:'service-requests', component:()=>import('../../views/membership/ServiceRequests.vue'),
+    meta:{title:'报障、评价与企业申请',group:'本人服务',permission:'orders:self',anyPermissions:['orders:self','fleet:manage','monitoring:manage','membership:manage']} },
+  { path: '/register', name: 'register', component: () => import('../../views/membership/RegisterView.vue'), meta: { public: true, title: '车主注册' } },
+  { path: '/admin/identity', name: 'identity-review', component: () => import('../../views/membership/IdentityReview.vue'), meta: { permission: 'membership:manage', group: '平台管理', title: '实名审核' } },
   { path: '/login', name: 'login', component: LoginView, meta: { public: true, title: '登录' } },
   { path: '/', name: 'dashboard', component: DashboardView, meta: { permission: 'membership:self', title: '控制台', group: '本人服务', module: '会员运营', icon: 'dashboard', navOrder: 1 } },
   { path: '/me/profile', name: 'profile', component: ProfileView, meta: { permission: 'membership:self', title: '会员资料', group: '本人服务', module: '会员运营', icon: 'profile', navOrder: 2 } },

@@ -336,7 +336,7 @@ SELECT r.id                     AS rule_id,
        COALESCE(SUM(d.energy_kwh), 0) AS billed_energy_kwh,
        COALESCE(SUM(d.total_amount), 0) AS billed_amount
 FROM charging_rule r
-JOIN charging_time_period tp ON tp.time_type = r.time_type
+JOIN charging_time_period tp ON tp.station_id = r.station_id AND tp.time_type = r.time_type
 LEFT JOIN order_billing_detail d ON d.rule_id = r.id
 GROUP BY r.id, r.station_id, r.time_type, tp.start_time, tp.end_time,
          r.version_no, r.electricity_price, r.service_fee_price,
@@ -361,7 +361,7 @@ SELECT r.id                     AS rule_id,
        (SELECT COALESCE(SUM(d.total_amount), 0) FROM order_billing_detail d
          WHERE d.rule_id = r.id) AS billed_amount
 FROM charging_rule r
-JOIN charging_time_period tp ON tp.time_type = r.time_type
+JOIN charging_time_period tp ON tp.station_id = r.station_id AND tp.time_type = r.time_type
 ORDER BY r.station_id, r.time_type, r.version_no;
 
 -- Q4 执行计划核对
@@ -373,7 +373,7 @@ SELECT r.id AS rule_id, r.station_id, r.time_type, tp.start_time AS period_start
        COALESCE(SUM(d.energy_kwh), 0) AS billed_energy_kwh,
        COALESCE(SUM(d.total_amount), 0) AS billed_amount
 FROM charging_rule r
-JOIN charging_time_period tp ON tp.time_type = r.time_type
+JOIN charging_time_period tp ON tp.station_id = r.station_id AND tp.time_type = r.time_type
 LEFT JOIN order_billing_detail d ON d.rule_id = r.id
 GROUP BY r.id, r.station_id, r.time_type, tp.start_time, tp.end_time,
          r.version_no, r.electricity_price, r.service_fee_price,
@@ -390,7 +390,7 @@ SELECT r.id AS rule_id, r.station_id, r.time_type, tp.start_time AS period_start
        (SELECT COALESCE(SUM(d.total_amount), 0) FROM order_billing_detail d
          WHERE d.rule_id = r.id) AS billed_amount
 FROM charging_rule r
-JOIN charging_time_period tp ON tp.time_type = r.time_type
+JOIN charging_time_period tp ON tp.station_id = r.station_id AND tp.time_type = r.time_type
 ORDER BY r.station_id, r.time_type, r.version_no;
 
 -- Q4 计划与效率说明：时段定义表按 uk_charging_time_period_type 唯一键
@@ -433,7 +433,7 @@ SELECT d.id                         AS detail_id,
 FROM order_billing_detail d
 JOIN charging_order       o  ON o.id = d.order_id
 JOIN charging_rule        r  ON r.id = d.rule_id
-JOIN charging_time_period tp ON tp.time_type = d.time_type
+JOIN charging_time_period tp ON tp.station_id = r.station_id AND tp.time_type = d.time_type
 WHERE d.segment_start_at >= '2026-11-01 00:00:00.000'
   AND d.segment_start_at <  '2026-12-01 00:00:00.000'
 ORDER BY d.segment_start_at DESC, d.id;
@@ -476,7 +476,7 @@ SELECT d.id AS detail_id, o.order_no, o.station_id_snapshot AS station_id,
 FROM order_billing_detail d
 JOIN charging_order o ON o.id = d.order_id
 JOIN charging_rule r ON r.id = d.rule_id
-JOIN charging_time_period tp ON tp.time_type = d.time_type
+JOIN charging_time_period tp ON tp.station_id = r.station_id AND tp.time_type = d.time_type
 WHERE d.segment_start_at >= '2026-11-01 00:00:00.000'
   AND d.segment_start_at <  '2026-12-01 00:00:00.000'
 ORDER BY d.segment_start_at DESC, d.id;

@@ -254,10 +254,8 @@ public class CouponService {
         if (reason != null || mapper.redemptionForOrder(orderId) != null) {
             throw BusinessException.conflict("COUPON_UNAVAILABLE", "优惠券或订单不可核销");
         }
-        // The shared contract permits a zero-value order, while the existing redemption
-        // table requires a strictly positive redeemed_amount. Do not write an invalid row.
         if (amount.signum() == 0) {
-            throw BusinessException.conflict("STATE_CONFLICT", "零元订单核销口径尚待协调");
+            return new CouponResult(null, BigDecimal.ZERO.setScale(2), null);
         }
         var discount = issue.faceValueSnapshot().min(amount).setScale(2, RoundingMode.UNNECESSARY);
         Map<String, Object> row = new HashMap<>();
@@ -358,7 +356,7 @@ public class CouponService {
         return new CouponActivity(activity.id(), activity.activityName(), activity.faceValue(),
                 activity.thresholdAmount(), activity.applicableStationId(), activity.targetMemberLevel(),
                 activity.targetFleetId(), activity.targetUserId(), activity.targetRule(), instant(activity.validFrom()),
-                instant(activity.validTo()), activity.totalQuota(), activity.issuedCount(), activity.redeemRule(),
+                instant(activity.validTo()), activity.totalQuota(), activity.issuedCount(), activity.redeemedCount(), activity.redeemRule(),
                 activity.status(), activity.createdBy(), instant(activity.createdAt()), instant(activity.updatedAt()));
     }
 

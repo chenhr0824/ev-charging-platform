@@ -3,20 +3,24 @@ import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '../../components/AppIcon.vue'
 import BaseDrawer from '../../components/BaseDrawer.vue'
 import StateBlock from '../../components/StateBlock.vue'
-import { getPermissions, getRoles, updateAccountRoles, updateRolePermissions } from '../../api/membership.js'
+import { getAccountRoles, getRolePermissions, getPermissions, getRoles, updateAccountRoles, updateRolePermissions } from '../../api/membership.js'
 import { useResource } from '../../composables/useResource.js'
 import { pageData } from '../../utils/api.js'
 import { errorMessage, errorTitle } from '../../utils/apiError.js'
-import { commonStatuses, demoAccounts, demoGrants, roleMeta } from '../../utils/labels.js'
+import { commonStatuses, demoAccounts, roleMeta } from '../../utils/labels.js'
 import { showToast } from '../../composables/useToast.js'
 
 const { data, loading, error, load } = useResource(() => Promise.all([
   getRoles({ page: 1, pageSize: 100 }),
   getPermissions({ page: 1, pageSize: 100 })
-]).then(([roleResponse, permissionResponse]) => {
+]).then(async ([roleResponse, permissionResponse]) => {
   const rolePage = pageData(roleResponse)
   const permissionPage = pageData(permissionResponse)
   return {
+    grants: Object.fromEntries(await Promise.all(rolePage.items.filter(r => roleMeta[r.roleCode]).map(async role =>
+      [role.roleCode, new Set((await getRolePermissions(role.id)).data.data.permissionIds)]))),
+    assignments: Object.fromEntries(await Promise.all(demoAccounts.map(async account =>
+      [account.accountId, (await getAccountRoles(account.accountId)).data.data.roleIds]))),
     roles: rolePage.items,
     permissions: permissionPage.items,
     roleTotal: rolePage.total,
@@ -43,25 +47,11 @@ const truncated = computed(() => (data.value?.roleTotal ?? 0) > (data.value?.rol
 
 const grants = ref({})
 const accountRoles = ref({})
-let initialized = false
-
 onMounted(load)
-
-watch(data, (value) => {
-  if (!value || initialized) return
-  initialized = true
-  const knownCodes = new Set(value.permissions.map((permission) => permission.permissionCode))
-  const nextGrants = {}
-  value.roles.forEach((role) => {
-    nextGrants[role.roleCode] = new Set((demoGrants[role.roleCode] ?? []).filter((code) => knownCodes.has(code)))
-  })
-  grants.value = nextGrants
-  const nextAccounts = {}
-  demoAccounts.forEach((account) => {
-    const role = value.roles.find((item) => item.roleCode === account.role)
-    nextAccounts[account.accountId] = role ? [role.id] : []
-  })
-  accountRoles.value = nextAccounts
+watch(data, value => {
+  if (!value) return
+  grants.value = value.grants
+  accountRoles.value = value.assignments
 }, { immediate: true })
 
 const savingRoles = ref(new Set())
@@ -72,25 +62,22 @@ function cellKey(role, permission) {
 }
 
 function isOn(role, permission) {
-  return grants.value[role.roleCode]?.has(permission.permissionCode) ?? false
+  return grants.value[role.roleCode]?.has(permission.id) ?? false
 }
 
 async function toggle(role, permission) {
   if (savingRoles.value.has(role.id)) return
   const before = new Set(grants.value[role.roleCode] ?? [])
   const next = new Set(before)
-  const turningOn = !next.has(permission.permissionCode)
-  if (turningOn) next.add(permission.permissionCode)
-  else next.delete(permission.permissionCode)
+  const turningOn = !next.has(permission.id)
+  if (turningOn) next.add(permission.id)
+  else next.delete(permission.id)
   grants.value = { ...grants.value, [role.roleCode]: next }
   const key = cellKey(role, permission)
   savingCell.value = key
   savingRoles.value = new Set(savingRoles.value).add(role.id)
   try {
-    const ids = permissions.value
-      .filter((item) => next.has(item.permissionCode))
-      .map((item) => item.id)
-    await updateRolePermissions(role.id, ids)
+    await updateRolePermissions(role.id, [...next])
     showToast(`已${turningOn ? '授予' : '撤销'}「${role.roleName}」${permission.permissionCode}`)
   } catch (caught) {
     grants.value = { ...grants.value, [role.roleCode]: before }
@@ -203,10 +190,6 @@ async function saveAssign() {
       <div class="panel-head">
         <span class="panel-title">角色 × 权限矩阵</span>
         <span class="panel-hint">勾选即授权（写入服务端）</span>
-      </div>
-      <div class="notice warn" style="margin-bottom: 14px">
-        <AppIcon name="alert" :size="16" />
-        <span>契约未提供“角色已有权限”读取接口；矩阵初值按演示授权脚本 <b class="mono">membership_rbac.sql</b> 载入，保存后以服务端为准。保存某角色时会提交该角色的完整权限集合。</span>
       </div>
       <div class="matrix">
         <table>

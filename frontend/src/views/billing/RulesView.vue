@@ -182,7 +182,7 @@ function formatTime(value) {
 
 async function loadPeriods() {
   try {
-    periods.value = await listTimePeriods()
+    periods.value = await listTimePeriods(stationId.value)
   } catch (error) {
     ElMessage.error(error.message)
   }
@@ -198,6 +198,7 @@ async function load() {
     const params = { stationId: stationId.value, page: page.value, pageSize: pageSize.value }
     if (timeType.value) params.timeType = timeType.value
     if (effectiveAt.value) params.effectiveAt = effectiveAt.value
+    await loadPeriods()
     const data = await listRules(params)
     items.value = data.items
     total.value = data.total
@@ -250,10 +251,7 @@ async function submit() {
   }
 }
 
-onMounted(() => {
-  loadPeriods()
-  load()
-})
+onMounted(load)
 </script>
 
 <style scoped>

@@ -1,4 +1,5 @@
 <script setup>
+import FleetEnrollment from './FleetEnrollment.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../../components/AppIcon.vue'
@@ -236,6 +237,7 @@ async function submitMemberLimit() {
 </script>
 
 <template>
+  <FleetEnrollment :fleet-id="fleetId" @updated="fleetId && loadMembers(fleetId, {page: memberPage, pageSize: memberPageSize})" />
   <div v-if="!fleetId" class="page-head">
     <div>
       <h1>车队管理</h1>

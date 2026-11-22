@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { actor } from '../../session.js'
 import PagerBar from '../../components/PagerBar.vue'
 import StateBlock from '../../components/StateBlock.vue'
 import TicketCard from '../../components/TicketCard.vue'
@@ -12,13 +13,26 @@ import { couponStatusOptions } from '../../utils/labels.js'
 const page = ref(1)
 const pageSize = 12
 const status = ref('')
-const { data, loading, error, load } = useResource((params) => getCoupons(params).then(pageData))
+const stationId = ref('')
+const orderAmount = ref('')
+const { data, loading, error, load } = useResource((params) => getCoupons(params).then(response => {
+  const result = pageData(response)
+  const ids = result.items.filter(c => c.status === 'UNUSED').map(c => BigInt(c.id))
+  if (ids.length && params.page === 1 && (!params.status || params.status === 'UNUSED')) {
+    const key = 'ev:last-seen-coupon:' + actor.value.accountId
+    const newest = ids.reduce((a,b) => a > b ? a : b, BigInt(localStorage.getItem(key) || 0))
+    localStorage.setItem(key, String(newest))
+    window.dispatchEvent(new Event('ev:coupons-viewed'))
+  }
+  return result
+}))
 const coupons = computed(() => data.value?.items ?? [])
 const total = computed(() => data.value?.total ?? 0)
 
 function loadPage() {
   const params = { page: page.value, pageSize }
   if (status.value) params.status = status.value
+  if (stationId.value && orderAmount.value !== '') Object.assign(params, { stationId: stationId.value, orderAmount: orderAmount.value })
   load(params)
 }
 
@@ -45,6 +59,12 @@ onMounted(loadPage)
     </div>
   </div>
 
+  <form class="chips" @submit.prevent="page = 1; loadPage()">
+    <label>试算场站 <input v-model="stationId" type="number" min="1" required /></label>
+    <label>订单金额（元） <input v-model="orderAmount" type="number" min="0" step="0.01" required /></label>
+    <button class="chip">试算</button>
+    <button class="chip" type="button" @click="stationId = ''; orderAmount = ''; page = 1; loadPage()">清除</button>
+  </form>
   <div class="chips" style="margin-bottom: 18px">
     <button v-for="option in couponStatusOptions" :key="option.value" class="chip"
       :class="{ active: status === option.value }" type="button" @click="selectStatus(option.value)">

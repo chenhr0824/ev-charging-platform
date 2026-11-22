@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.evcharging.assets.mapper.AssetStateMapper">
+    <select id="lockGuns" resultType="map" useCache="false" flushCache="true">
+        SELECT * FROM charging_gun WHERE pile_id = #{pileId} ORDER BY id FOR UPDATE
+    </select>
+    <select id="activeAlarms" resultType="map" useCache="false" flushCache="true">
+        SELECT gun_id, alarm_code, alarm_level FROM device_alarm
+        WHERE pile_id = #{pileId} AND status IN ('OPEN','ACKNOWLEDGED','PROCESSING')
+        ORDER BY id
+        <if test="currentRead">FOR SHARE</if>
+    </select>
+    <select id="offlineThresholdSeconds" resultType="int" useCache="false" flushCache="true">
+        SELECT offline_threshold_seconds FROM alarm_rule
+        WHERE alarm_code = 'PILE_OFFLINE' AND enabled = 1 AND offline_threshold_seconds &gt; 0
+        <if test="currentRead">FOR SHARE</if>
+    </select>
+    <select id="activeOrder" resultType="long" useCache="false" flushCache="true">
+        SELECT id FROM charging_order WHERE active_gun_id = #{gunId}
+        <if test="currentRead">FOR SHARE</if>
+    </select>
+</mapper>

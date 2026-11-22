@@ -55,7 +55,7 @@ public interface CouponMapper {
     record ActivityRow(Long id, String activityName, BigDecimal faceValue, BigDecimal thresholdAmount,
                        Long applicableStationId, String targetMemberLevel, Long targetFleetId,
                        Long targetUserId, String targetRule, LocalDateTime validFrom, LocalDateTime validTo,
-                       int totalQuota, int issuedCount, String redeemRule, String status, Long createdBy,
+                       int totalQuota, int issuedCount, int redeemedCount, String redeemRule, String status, Long createdBy,
                        LocalDateTime createdAt, LocalDateTime updatedAt) {
     }
 

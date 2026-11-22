@@ -42,7 +42,7 @@ FROM (
     SELECT 'FINANCE_PLATFORM', 'settlement:confirm-platform' UNION ALL SELECT 'FINANCE_PLATFORM', 'invoice:manage' UNION ALL
     SELECT 'FINANCE_OPERATOR', 'assets:read' UNION ALL SELECT 'FINANCE_OPERATOR', 'settlement:read' UNION ALL
     SELECT 'FINANCE_OPERATOR', 'settlement:confirm-operator' UNION ALL
-    SELECT 'ADMIN', 'assets:read' UNION ALL SELECT 'ADMIN', 'assets:review' UNION ALL
+    SELECT 'ADMIN', 'assets:read' UNION ALL SELECT 'ADMIN', 'assets:write' UNION ALL SELECT 'ADMIN', 'assets:review' UNION ALL
     SELECT 'ADMIN', 'billing:manage' UNION ALL SELECT 'ADMIN', 'monitoring:read' UNION ALL SELECT 'ADMIN', 'monitoring:manage' UNION ALL
     SELECT 'ADMIN', 'fleet:manage' UNION ALL SELECT 'ADMIN', 'membership:manage' UNION ALL
     SELECT 'ADMIN', 'settlement:read' UNION ALL SELECT 'ADMIN', 'settlement:prepare' UNION ALL

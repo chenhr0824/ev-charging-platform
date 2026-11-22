@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd"><mapper namespace="com.evcharging.monitoring.mapper.MonitorReadingMapper">
+    <!-- gun_key 为生成列，不参与写入 -->
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO monitor_reading
+            (pile_id, gun_id, collected_at, output_voltage_v, output_current_a,
+             power_kw, module_temp_c, offline_duration_s, fault_code, created_at)
+        VALUES
+            (#{pileId}, #{gunId}, #{collectedAt}, #{outputVoltageV}, #{outputCurrentA},
+             #{powerKw}, #{moduleTempC}, #{offlineDurationS}, #{faultCode}, NOW(3))
+    </insert>
+
+    <select id="findBySampleKey" resultType="com.evcharging.monitoring.entity.MonitorReading">
+        SELECT * FROM monitor_reading
+         WHERE pile_id = #{pileId}
+           AND gun_key = COALESCE(#{gunId}, 0)
+           AND collected_at = #{collectedAt}
+         LIMIT 1
+    </select>
+
+    <!--
+      每桩每枪的最新一条。原实现查 v_pile_latest_reading 视图，
+      但视图属于 database/objects 下的可选对象，未安装时接口会 500，
+      因此改为自洽的子查询。视图仍保留作查询演示。
+    -->
+    <select id="findPileLatestAll" resultType="com.evcharging.monitoring.entity.MonitorReading">
+        SELECT r.*
+          FROM monitor_reading r
+          JOIN (
+                SELECT pile_id, gun_key, MAX(collected_at) AS latest_at
+                  FROM monitor_reading
+                 GROUP BY pile_id, gun_key
+               ) m
+            ON m.pile_id = r.pile_id
+           AND m.gun_key = r.gun_key
+           AND m.latest_at = r.collected_at
+           <if test="operatorIds != null">
+               <choose>
+                   <when test="operatorIds.size() > 0">
+                       AND r.pile_id IN (
+                           SELECT p.id FROM charging_pile p
+                           JOIN station s ON s.id = p.station_id
+                           WHERE s.operator_id IN
+                           <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                       )
+                   </when>
+                   <otherwise>AND 1 = 0</otherwise>
+               </choose>
+           </if>
+         ORDER BY r.pile_id, r.gun_key
+    </select>
+
+    <sql id="pageWhere">
+        <where>
+            <if test="pileId != null">AND pile_id = #{pileId}</if>
+            <if test="gunId != null">AND gun_id = #{gunId}</if>
+            <if test="from != null">AND collected_at &gt;= #{from}</if>
+            <if test="to != null">AND collected_at &lt; #{to}</if>
+            <if test="operatorIds != null">
+                <choose>
+                    <when test="operatorIds.size() > 0">
+                        AND pile_id IN (
+                            SELECT p.id FROM charging_pile p
+                            JOIN station s ON s.id = p.station_id
+                            WHERE s.operator_id IN
+                            <foreach collection="operatorIds" item="oid" open="(" separator="," close=")">#{oid}</foreach>
+                        )
+                    </when>
+                    <otherwise>AND 1 = 0</otherwise>
+                </choose>
+            </if>
+        </where>
+    </sql>
+
+    <select id="findPage" resultType="com.evcharging.monitoring.entity.MonitorReading">
+        SELECT * FROM monitor_reading
+        <include refid="pageWhere"/>
+        ORDER BY collected_at DESC, id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*) FROM monitor_reading
+        <include refid="pageWhere"/>
+    </select>
+
+    <select id="findLastCollectedAt" resultType="java.time.LocalDateTime">
+        SELECT MAX(collected_at) FROM monitor_reading WHERE pile_id = #{pileId}
+    </select>
+
+    <!-- 分区的设备归属靠 join charging_pile 得到场站 -->
+    <select id="countInRange" resultType="long">
+        SELECT COUNT(*)
+          FROM monitor_reading r
+          JOIN charging_pile p ON p.id = r.pile_id
+        <where>
+            <if test="stationId != null">AND p.station_id = #{stationId}</if>
+            <if test="from != null">AND r.collected_at &gt;= #{from}</if>
+            <if test="to != null">AND r.collected_at &lt; #{to}</if>
+        </where>
+    </select>
+</mapper>

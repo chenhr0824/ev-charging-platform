@@ -1,5 +1,5 @@
 :root {
-  --paper: #eef3ef;
+  --paper: #f5f7f5;
   --paper-2: #e4ebe5;
   --surface: #ffffff;
   --surface-2: #f6f9f6;
@@ -40,7 +40,7 @@
   --display: "Bahnschrift", "DIN Alternate", "Segoe UI Semibold", "Segoe UI", "Microsoft YaHei", sans-serif;
   --body: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
   --mono: "Cascadia Mono", "Consolas", "SF Mono", "Menlo", monospace;
-  --rail: 250px;
+  --rail: 236px;
   --top: 62px;
 }
 
@@ -207,7 +207,7 @@ a { color: var(--charge-600); }
 }
 .wm-name { display: block; font-family: var(--display); font-size: 15px; font-weight: 700; color: #fff; line-height: 1.15; letter-spacing: .01em; }
 .wm-sub { display: block; font-size: 11px; color: var(--charge-300); margin-top: 3px; font-weight: 600; }
-.nav-group { margin-top: 12px; }
+.nav-group { margin-top: 18px; }
 .nav-label {
   font-family: var(--mono);
   font-size: 10px;
@@ -236,8 +236,8 @@ a { color: var(--charge-600); }
 }
 .nav-item svg { width: 18px; height: 18px; flex: none; opacity: .8; }
 .nav-item:hover { background: rgba(255, 255, 255, .06); color: #fff; }
-.nav-item.active { background: var(--pine-700); color: #fff; }
-.nav-item.active svg { opacity: 1; color: var(--amber); }
+.nav-item.active { background: #204b3b; color: #fff; box-shadow: inset 3px 0 #8ad3ad; }
+.nav-item.active svg { opacity: 1; color: #a4e0bd; }
 .nav-item .ct {
   margin-left: auto;
   font-family: var(--mono);
@@ -353,7 +353,7 @@ a { color: var(--charge-600); }
 .acct-role { font-family: var(--mono); font-size: 10px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
 .hamburger { display: none; }
 
-.content { padding: 26px 30px 44px; max-width: 1300px; width: 100%; margin: 0 auto; }
+.content { padding: 26px 30px 44px; max-width: 1500px; width: 100%; margin: 0 auto; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 22px; flex-wrap: wrap; }
 .page-head h1 { font-family: var(--display); font-size: 27px; font-weight: 700; letter-spacing: 0; }
 .page-sub { color: var(--muted); font-size: 13.5px; margin-top: 7px; max-width: 78ch; }

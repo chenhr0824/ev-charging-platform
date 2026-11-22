@@ -32,6 +32,8 @@ public interface ChargingOrderMapper {
                    @Param("operatorId") Long operatorId,
                    @Param("operatorIds") List<Long> operatorIds);
 
+    int updateMeter(ChargingOrder order);
+
     int updateAfterStop(ChargingOrder order);
 
     int updateStatus(@Param("id") long id, @Param("status") String status);

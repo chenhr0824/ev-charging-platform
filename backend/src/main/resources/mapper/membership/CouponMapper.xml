@@ -4,7 +4,8 @@
     <sql id="activityColumns">
         id, activity_name, face_value, threshold_amount, applicable_station_id, target_member_level,
         target_fleet_id, target_user_id, target_rule, valid_from, valid_to, total_quota, issued_count,
-        redeem_rule, status, created_by, created_at, updated_at
+        (SELECT COUNT(*) FROM coupon_issue i JOIN coupon_redemption r ON r.issue_id=i.id
+         WHERE i.activity_id=coupon_activity.id) AS redeemed_count, redeem_rule, status, created_by, created_at, updated_at
     </sql>
 
     <sql id="issueColumns">

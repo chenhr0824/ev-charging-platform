@@ -14,12 +14,16 @@
             </p>
           </div>
           <div class="actions">
+            <template v-if="canManage && order?.status === 'CHARGING'">
+              <el-button @click="recordMeter">录入累计电量</el-button>
+              <el-button @click="disconnect">报告断连</el-button>
+            </template>
             <el-button v-if="order?.status === 'CHARGING'" type="warning" @click="stop">结束充电</el-button>
             <el-button v-if="order?.status === 'CHARGING'" @click="cancelVisible = true">取消订单</el-button>
             <el-button v-if="order?.status === 'PENDING_PAYMENT'" type="primary" @click="openPay">
               余额支付
             </el-button>
-            <template v-if="order?.status === 'REVIEWING' && canManage">
+            <template v-if="canManage && order?.status === 'REVIEWING'">
               <el-button type="success" @click="review('APPROVE')">复核通过</el-button>
               <el-button type="danger" @click="review('REJECT')">驳回</el-button>
             </template>
@@ -97,9 +101,9 @@
         <el-table-column label="支付时间" min-width="170">
           <template #default="{ row }">{{ formatTime(row.paidAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="100">
+        <el-table-column v-if="canManage" label="操作" width="100">
           <template #default="{ row }">
-            <el-button v-if="canManage" link type="danger" @click="openRefund(row)">退款</el-button>
+            <el-button link type="danger" @click="openRefund(row)">退款</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -128,7 +132,7 @@
           <el-input-number v-model="payForm.amount" :min="0.01" :precision="2" :step="1" />
         </el-form-item>
       </el-form>
-      <p class="dialog-hint">演示环境不写 D 模块钱包流水，仅校验账户状态与余额。</p>
+      <p class="dialog-hint">支付成功后可在会员钱包中查看此次扣款。</p>
       <template #footer>
         <el-button @click="payVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="pay">确认支付</el-button>
@@ -173,16 +177,16 @@ import {
   ElAlert, ElButton, ElCard, ElDescriptions, ElDescriptionsItem, ElDialog, ElForm,
   ElFormItem, ElInput, ElInputNumber, ElMessage, ElMessageBox, ElTable, ElTableColumn, ElTag
 } from 'element-plus'
+import { actor } from '../../session'
 import BillingNav from '../../components/billing/BillingNav.vue'
 import {
   cancelOrder, getOrder, listBillingDetails, listPayments, listRefunds,
-  payOrder, refundPayment, reviewOrder, stopOrder
+  payOrder, refundPayment, reviewOrder, stopOrder, reportMeter, disconnectOrder
 } from '../../api/billing'
-import { actor } from '../../session.js'
 
+const canManage = computed(() => actor.value?.permissions?.includes('billing:manage'))
 const route = useRoute()
 const router = useRouter()
-const canManage = computed(() => (actor.value?.permissions ?? []).includes('billing:manage'))
 const orderId = computed(() => route.params.orderId)
 const statusText = {
   CHARGING: '充电中',
@@ -289,6 +293,24 @@ async function refund() {
   } finally {
     submitting.value = false
   }
+}
+
+async function recordMeter() {
+  try {
+    const { value } = await ElMessageBox.prompt('本次充电累计电量（kWh）', '录入电表读数', {
+      inputPattern: /^\d{1,7}(\.\d{1,3})?$/, inputErrorMessage: '请输入非负电量，最多保留三位小数'
+    })
+    await reportMeter(orderId.value, { energyKwh: value, collectedAt: new Date().toISOString() })
+    await load()
+  } catch (error) { if (error instanceof Error) ElMessage.error(error.message) }
+}
+
+async function disconnect() {
+  try {
+    await ElMessageBox.confirm('结束本次充电，并将末次电量与费用送交复核？', '报告设备断连')
+    await disconnectOrder(orderId.value)
+    await load()
+  } catch (error) { if (error instanceof Error) ElMessage.error(error.message) }
 }
 
 async function stop() {

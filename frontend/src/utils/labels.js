@@ -84,7 +84,7 @@ export const roleMeta = {
   FLEET: { label: '车队管理员', tone: 'b-info' },
   OPS: { label: '运营人员', tone: 'b-neutral' },
   FINANCE_PLATFORM: { label: '平台财务', tone: 'b-warn' },
-  FINANCE_OPERATOR: { label: '运营商财务', tone: 'b-warn' },
+  FINANCE_OPERATOR: { label: '客服与结算专员', tone: 'b-warn' },
   ADMIN: { label: '系统管理员', tone: 'b-perilla' }
 }
 
@@ -98,14 +98,15 @@ export const permissionLabels = {
   'billing:manage': '计费管理',
   'assets:read': '资产只读',
   'security:manage': '授权管理',
-  'station:manage': '站点管理',
-  'pricing:manage': '定价管理',
-  'settlement:manage': '结算管理',
-  'refund:manage': '退款管理',
-  'report:read': '报表只读',
-  'audit:read': '审计只读',
-  'account:manage': '账号管理',
-  'config:manage': '配置管理'
+  'assets:write': '维护场站设施',
+  'assets:review': '审核资产变更',
+  'monitoring:read': '查看监控',
+  'monitoring:manage': '处理告警工单',
+  'settlement:read': '查看结算',
+  'settlement:prepare': '编制结算',
+  'settlement:confirm-platform': '平台确认',
+  'settlement:confirm-operator': '运营商确认',
+  'invoice:manage': '发票受理'
 }
 
 export function permissionLabel(code) {
@@ -136,19 +137,28 @@ export const demoGrants = {
     'assets:read', 'billing:manage', 'settlement:read',
     'settlement:prepare', 'settlement:confirm-platform', 'invoice:manage'
   ],
-  FINANCE_OPERATOR: ['assets:read', 'settlement:read', 'settlement:confirm-operator'],
+  FINANCE_OPERATOR: ['assets:read', 'billing:manage', 'invoice:manage', 'settlement:read', 'settlement:prepare', 'settlement:confirm-operator'],
   ADMIN: [
     'assets:read', 'assets:review', 'billing:manage', 'monitoring:read', 'monitoring:manage',
     'fleet:manage', 'membership:manage', 'settlement:read', 'settlement:prepare',
-    'invoice:manage', 'security:manage'
+    'invoice:manage', 'security:manage', 'settlement:confirm-platform'
   ]
 }
 
 export const demoAccounts = [
-  { accountId: '1', label: 'demo_owner_01', kind: '车主账号', type: 'OWNER', role: 'OWNER', memberUserId: '1', status: 'ACTIVE' },
-  { accountId: '21', label: 'demo_fleet_01', kind: '车队账号', type: 'FLEET', role: 'FLEET', status: 'ACTIVE' },
-  { accountId: '41', label: 'demo_staff_01', kind: '平台财务', type: 'STAFF', role: 'FINANCE_PLATFORM', status: 'ACTIVE' },
-  { accountId: '42', label: 'demo_staff_02', kind: '运营商财务', type: 'STAFF', role: 'FINANCE_OPERATOR', status: 'ACTIVE' },
-  { accountId: '43', label: 'demo_staff_03', kind: '运营人员', type: 'STAFF', role: 'OPS', status: 'ACTIVE' },
-  { accountId: '44', label: 'demo_staff_04', kind: '系统管理员', type: 'STAFF', role: 'ADMIN', status: 'ACTIVE' }
+  { accountId: '1', label: 'demo_owner_01', kind: '车主', type: 'OWNER', role: 'OWNER', memberUserId: '1', status: 'ACTIVE' },
+  { accountId: '21', label: 'demo_fleet_01', kind: '车队', type: 'FLEET', role: 'FLEET', status: 'ACTIVE' },
+  { accountId: '42', label: 'demo_staff_02', kind: '客服与结算专员', type: 'STAFF', role: 'FINANCE_OPERATOR', status: 'ACTIVE' },
+  { accountId: '43', label: 'demo_staff_03', kind: '场站运维', type: 'STAFF', role: 'OPS', status: 'ACTIVE' },
+  { accountId: '44', label: 'demo_staff_04', kind: '平台管理员', type: 'STAFF', role: 'ADMIN', status: 'ACTIVE' }
 ]
+
+const businessStates = {
+  DRAFT:'草稿', RECONCILING:'对账中', PENDING_CONFIRMATION:'待双方确认', CONFIRMED:'已确认', REJECTED:'已退回',
+  OPEN:'待响应', ACKNOWLEDGED:'已响应', PROCESSING:'处理中', RECOVERED:'已恢复', CLOSED:'已关闭',
+  RESOLVED:'已处理', PROPOSED:'已提议', APPLIED:'已申请', ISSUED:'已开具', VOID:'已作废', VOIDED:'已作废',
+  BLUE:'蓝字发票', RED:'红字发票', FULLY_REVERSED:'已全部红冲', PARTIALLY_REVERSED:'已部分红冲',
+  APPROVE:'同意', REJECT:'拒绝', PLATFORM:'平台', OPERATOR:'运营商',
+  CRITICAL:'严重', MAJOR:'重要', WARNING:'警告', INFO:'提示'
+}
+export const businessLabel = code => businessStates[code] ?? code ?? '—'
