@@ -6,7 +6,7 @@
         <div class="card-header">
           <div>
             <h2>账单汇总</h2>
-            <p class="subtitle">按开始时间统计订单电量、应收、实收与退款，车主仅统计本人订单</p>
+            <p class="subtitle">按结束时间统计订单电量、应收、实收与退款，车主仅统计本人订单</p>
           </div>
         </div>
       </template>

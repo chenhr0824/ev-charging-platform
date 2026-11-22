@@ -19,7 +19,7 @@
             <el-button v-if="order?.status === 'PENDING_PAYMENT'" type="primary" @click="openPay">
               余额支付
             </el-button>
-            <template v-if="order?.status === 'REVIEWING'">
+            <template v-if="order?.status === 'REVIEWING' && canManage">
               <el-button type="success" @click="review('APPROVE')">复核通过</el-button>
               <el-button type="danger" @click="review('REJECT')">驳回</el-button>
             </template>
@@ -99,7 +99,7 @@
         </el-table-column>
         <el-table-column label="操作" width="100">
           <template #default="{ row }">
-            <el-button link type="danger" @click="openRefund(row)">退款</el-button>
+            <el-button v-if="canManage" link type="danger" @click="openRefund(row)">退款</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -178,9 +178,11 @@ import {
   cancelOrder, getOrder, listBillingDetails, listPayments, listRefunds,
   payOrder, refundPayment, reviewOrder, stopOrder
 } from '../../api/billing'
+import { actor } from '../../session.js'
 
 const route = useRoute()
 const router = useRouter()
+const canManage = computed(() => (actor.value?.permissions ?? []).includes('billing:manage'))
 const orderId = computed(() => route.params.orderId)
 const statusText = {
   CHARGING: '充电中',

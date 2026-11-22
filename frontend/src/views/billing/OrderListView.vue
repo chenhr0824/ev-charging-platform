@@ -8,7 +8,7 @@
             <h2>充电订单</h2>
             <p class="subtitle">开充 → 结束计费 → 余额支付 → 计费明细</p>
           </div>
-          <el-button type="primary" @click="startVisible = true">扫码开充（演示）</el-button>
+          <el-button v-if="canStart" type="primary" @click="startVisible = true">扫码开充（演示）</el-button>
         </div>
       </template>
 
@@ -99,7 +99,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ElButton, ElCard, ElDatePicker, ElDialog, ElForm, ElFormItem, ElInput, ElInputNumber,
@@ -107,8 +107,10 @@ import {
 } from 'element-plus'
 import BillingNav from '../../components/billing/BillingNav.vue'
 import { listOrders, startOrder } from '../../api/billing'
+import { actor } from '../../session.js'
 
 const router = useRouter()
+const canStart = computed(() => (actor.value?.permissions ?? []).includes('orders:self'))
 const statusText = {
   CHARGING: '充电中',
   PENDING_PAYMENT: '待支付',
