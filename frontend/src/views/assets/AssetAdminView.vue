@@ -6,10 +6,9 @@ import StateBlock from '../../components/StateBlock.vue'
 import {
   createAcceptance, createChangeRequest, createGun, createPile, createStation,
   getAcceptances, getAssetSummary, getChangeRequests, getGuns, getOperators,
-  getPileHistory, getPiles, getStations
-} from '../../api/assets.js'
+  getPileHistory, getPiles, getStations, readAll
+} from '../../api/assetData.js'
 import { actor } from '../../session.js'
-import { pageData, payload } from '../../utils/api.js'
 import { errorMessage, errorTitle, fieldError } from '../../utils/apiError.js'
 import { dateTime, isoDateOnly } from '../../utils/format.js'
 import { showToast } from '../../composables/useToast.js'
@@ -59,6 +58,8 @@ const detailLoading = ref(false)
 const changes = ref([])
 const changesLoading = ref(false)
 const changesError = ref('')
+let stationRequest = 0
+let pileRequest = 0
 
 const canReview = computed(() => actor.value?.permissions?.includes('assets:review'))
 const selectedGuns = computed(() => guns.value.filter((gun) => String(gun.pileId) === String(selectedPile.value?.id)))
@@ -87,20 +88,20 @@ function changeTone(status) {
   return CHANGE_STATUS[status]?.tone ?? 'b-neutral'
 }
 
-async function loadOverview() {
+async function loadOverview(stationId = selectedStation.value?.id) {
   loading.value = true
   error.value = null
   try {
-    const [summaryResponse, operatorResponse, stationResponse] = await Promise.all([
+    const [counts, operatorRows, stationRows] = await Promise.all([
       getAssetSummary(),
-      getOperators({ page: 1, pageSize: 100 }),
-      getStations({ page: 1, pageSize: 100 })
+      readAll(getOperators),
+      readAll(getStations)
     ])
-    summary.value = payload(summaryResponse)
-    operators.value = pageData(operatorResponse).items
-    stations.value = pageData(stationResponse).items
+    summary.value = counts
+    operators.value = operatorRows
+    stations.value = stationRows
       .sort((left, right) => String(left.stationCode).localeCompare(String(right.stationCode)))
-    const keep = stations.value.find((station) => String(station.id) === String(selectedStation.value?.id))
+    const keep = stations.value.find((station) => String(station.id) === String(stationId))
     if (keep) await selectStation(keep)
     else if (stations.value.length) await selectStation(stations.value[0])
     else clearStation()
@@ -115,7 +116,7 @@ async function loadChanges() {
   changesLoading.value = true
   changesError.value = ''
   try {
-    changes.value = pageData(await getChangeRequests({ page: 1, pageSize: 15 })).items
+    changes.value = (await getChangeRequests({ page: 1, pageSize: 15 })).items
   } catch (caught) {
     changesError.value = errorMessage(caught)
   } finally {
@@ -124,12 +125,16 @@ async function loadChanges() {
 }
 
 function clearStation() {
+  stationRequest += 1
+  pileRequest += 1
   selectedStation.value = null
   selectedPile.value = null
   piles.value = []
   guns.value = []
   acceptances.value = []
   history.value = []
+  pilesLoading.value = false
+  detailLoading.value = false
 }
 
 async function selectStation(station) {
@@ -137,41 +142,53 @@ async function selectStation(station) {
     clearStation()
     return
   }
+  const request = ++stationRequest
+  pileRequest += 1
   selectedStation.value = station
   selectedPile.value = null
+  piles.value = []
   guns.value = []
   acceptances.value = []
   history.value = []
   pilesLoading.value = true
+  detailLoading.value = false
   detailError.value = ''
   try {
-    piles.value = pageData(await getPiles(station.id, { page: 1, pageSize: 100 })).items
+    const pileRows = await readAll((params) => getPiles(station.id, params))
+    if (request !== stationRequest) return
+    piles.value = pileRows
     if (piles.value.length) await selectPile(piles.value[0])
   } catch (caught) {
-    detailError.value = errorMessage(caught)
+    if (request === stationRequest) detailError.value = errorMessage(caught)
   } finally {
-    pilesLoading.value = false
+    if (request === stationRequest) pilesLoading.value = false
   }
 }
 
 async function selectPile(pile) {
-  if (!pile) return
+  if (!pile || !selectedStation.value) return
+  const request = ++pileRequest
+  const stationId = selectedStation.value.id
   selectedPile.value = pile
+  guns.value = []
+  acceptances.value = []
+  history.value = []
   detailLoading.value = true
   detailError.value = ''
   try {
-    const [gunResponse, acceptanceResponse, historyResponse] = await Promise.all([
-      getGuns(selectedStation.value.id, { page: 1, pageSize: 100 }),
+    const [gunRows, acceptancePage, historyPage] = await Promise.all([
+      readAll((params) => getGuns(stationId, params)),
       getAcceptances(pile.id, { page: 1, pageSize: 20 }),
       getPileHistory(pile.id, { page: 1, pageSize: 8 })
     ])
-    guns.value = pageData(gunResponse).items
-    acceptances.value = pageData(acceptanceResponse).items
-    history.value = pageData(historyResponse).items
+    if (request !== pileRequest) return
+    guns.value = gunRows
+    acceptances.value = acceptancePage.items
+    history.value = historyPage.items
   } catch (caught) {
-    detailError.value = errorMessage(caught)
+    if (request === pileRequest) detailError.value = errorMessage(caught)
   } finally {
-    detailLoading.value = false
+    if (request === pileRequest) detailLoading.value = false
   }
 }
 
@@ -179,7 +196,8 @@ async function refreshStationData() {
   if (!selectedStation.value) return
   const stationId = selectedStation.value.id
   const pileId = selectedPile.value?.id
-  const rows = pageData(await getPiles(stationId, { page: 1, pageSize: 100 })).items
+  const rows = await readAll((params) => getPiles(stationId, params))
+  if (stationId !== selectedStation.value?.id) return
   piles.value = rows
   const pile = rows.find((item) => String(item.id) === String(pileId)) ?? rows[0]
   if (pile) await selectPile(pile)
@@ -241,12 +259,10 @@ async function submitStation() {
   if (stationForm.remark.trim()) body.remark = stationForm.remark.trim()
   stationSaving.value = true
   try {
-    const created = payload(await createStation(body))
+    const created = await createStation(body)
     stationOpen.value = false
     showToast('场站已建档，初始状态为筹备中')
-    summary.value = payload(await getAssetSummary())
-    await loadOverview()
-    if (created) await selectStation(created)
+    await loadOverview(created.id)
   } catch (caught) {
     stationError.value = fieldError(caught)
   } finally {
@@ -314,7 +330,7 @@ async function submitPile() {
   if (pileForm.remark.trim()) body.remark = pileForm.remark.trim()
   pileSaving.value = true
   try {
-    const created = payload(await createPile(body))
+    const created = await createPile(body)
     pileOpen.value = false
     showToast('充电桩已建档，需登记充电枪并验收后才能启用')
     await refreshStationData()
@@ -490,11 +506,11 @@ const migrateOptions = computed(() => {
   }
   if (changeForm.targetType === 'PILE') {
     return stations.value
-      .filter((item) => String(item.id) !== String(target.id) && item.status !== 'RETIRED')
+      .filter((item) => String(item.id) !== String(target.stationId) && item.status !== 'RETIRED')
       .map((item) => ({ value: String(item.id), label: `${item.stationName}（${item.stationCode}）` }))
   }
   return piles.value
-    .filter((item) => String(item.id) !== String(target.id) && !item.retiredAt)
+    .filter((item) => String(item.id) !== String(target.pileId) && !item.retiredAt)
     .map((item) => ({ value: String(item.id), label: `${item.pileCode} · ${item.model}` }))
 })
 
@@ -581,7 +597,7 @@ onMounted(async () => {
       <p class="page-sub">维护场站、充电桩与充电枪档案；验收通过后才能启用设备，正式变更统一走审核。</p>
     </div>
     <div class="page-actions">
-      <button class="btn" type="button" :disabled="loading" @click="loadOverview">
+      <button class="btn" type="button" :disabled="loading" @click="loadOverview()">
         <AppIcon name="refresh" :size="15" />刷新
       </button>
       <button class="btn btn-primary" type="button" :disabled="!operators.length" @click="openStation">
@@ -591,7 +607,7 @@ onMounted(async () => {
   </div>
 
   <StateBlock v-if="error" kind="error" :title="errorTitle(error)" :message="errorMessage(error)"
-    action-label="重试" @action="loadOverview" />
+    action-label="重试" @action="loadOverview()" />
   <template v-else>
     <section class="metrics" aria-label="资产概览">
       <article v-for="item in metrics" :key="item.label" class="panel metric-card">

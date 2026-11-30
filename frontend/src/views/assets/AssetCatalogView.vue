@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import {
   createGun, createOperator, createPile, createStation, getAssetSummary, getGun, getOperator,
   getPile, getStation, listGuns, listOperators, listPiles, listStations, readAll, updateOperator
-} from '../../api/assets.js'
+} from '../../api/assetData.js'
 import AppIcon from '../../components/AppIcon.vue'
 import BaseDrawer from '../../components/BaseDrawer.vue'
 import PagerBar from '../../components/PagerBar.vue'

@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue'
-import { getGun, getPile, listOperators, listStations, readAll } from '../../api/assets.js'
+import { getGun, getPile, listOperators, listStations, readAll } from '../../api/assetData.js'
 
 function id(value) {
   return typeof value === 'string' && /^[1-9]\d*$/.test(value) ? value : ''

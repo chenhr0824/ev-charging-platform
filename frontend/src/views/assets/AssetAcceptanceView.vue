@@ -1,7 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { createAcceptance, listAcceptances, listPiles, readAll } from '../../api/assets.js'
+import { createAcceptance, listAcceptances, listPiles, readAll } from '../../api/assetData.js'
 import AssetTag from '../../components/assets/AssetTag.vue'
 import { assetError, assetTime, canAsset, publicAssetReader } from '../../components/assets/assetTools.js'
 import BaseDrawer from '../../components/BaseDrawer.vue'

@@ -38,7 +38,7 @@ export const getGun = (id) =>
   http.get('/guns/' + encodeURIComponent(id))
 
 // Compatibility API for Module A management pages.
-const unwrapAssetResponse = (request) =>
+export const unwrapAssetResponse = (request) =>
   request.then((response) => response.data.data)
 
 export const listOperators = (params = {}) =>

@@ -17,6 +17,14 @@ function staffAccess(to) {
   }
 }
 
+function staffMeta(meta) {
+  Object.defineProperty(meta, 'anyPermissions', {
+    enumerable: true,
+    get: () => publicAssetReader() ? [] : [meta.permission]
+  })
+  return meta
+}
+
 function facilityPage(name, title, icon, navOrder, component, props, access = 'read') {
   const review = access === 'review'
   const meta = {
@@ -28,19 +36,12 @@ function facilityPage(name, title, icon, navOrder, component, props, access = 'r
     permission: review ? 'assets:review' : 'assets:read'
   }
 
-  if (access === 'staff') {
-    Object.defineProperty(meta, 'anyPermissions', {
-      enumerable: true,
-      get: () => publicAssetReader() ? [] : ['assets:read']
-    })
-  }
-
   return {
     path: '/assets/' + name,
     name: 'assets-' + name,
     component,
     props,
-    meta,
+    meta: access === 'read' ? meta : staffMeta(meta),
     ...(access === 'read' ? {} : { beforeEnter: staffAccess })
   }
 }
@@ -63,7 +64,7 @@ export default [
     path: '/assets',
     name: 'asset-admin',
     component: () => import('../../views/assets/AssetAdminView.vue'),
-    meta: {
+    meta: staffMeta({
       title: '设施台账与验收',
       group: '平台管理',
       module: '资产运维',
@@ -71,13 +72,14 @@ export default [
       icon: 'plug',
       navOrder: 4,
       permission: 'assets:write'
-    }
+    }),
+    beforeEnter: staffAccess
   },
   {
     path: '/assets/change-requests',
     name: 'asset-change-reviews',
     component: () => import('../../views/assets/AssetChangeReviewView.vue'),
-    meta: {
+    meta: staffMeta({
       title: '资产变更审核',
       group: '平台管理',
       module: '资产运维',
@@ -85,7 +87,8 @@ export default [
       icon: 'shield',
       navOrder: 5,
       permission: 'assets:review'
-    }
+    }),
+    beforeEnter: staffAccess
   },
   facilityPage('operators', '运营商管理', 'users', 1, catalog, { kind: 'operator' }, 'staff'),
   facilityPage('stations', '场站管理', 'dashboard', 2, catalog, { kind: 'station' }),

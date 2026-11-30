@@ -14,7 +14,7 @@ import { actor } from '../../session.js'
 import {
   createChangeRequest, getChangeRequest, getGun, getPile, getStation, listChangeRequests, listGuns,
   listOperators, listPiles, listStations, readAll, reviewChangeRequest
-} from '../../api/assets.js'
+} from '../../api/assetData.js'
 import { changeFields, parentField, parseChangeValue, snapshotRows } from './assetChangeFields.js'
 
 const props = defineProps({ reviewMode: Boolean })

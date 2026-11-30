@@ -1,10 +1,12 @@
 <script setup>
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AppIcon from '../../components/AppIcon.vue'
 import { actor } from '../../session'
-import http from '../../api/http'
+import { listGuns, listStations } from '../../api/assetData.js'
 import { projectStation, stationOverview } from '../../api/osm'
 
+const route = useRoute()
 const stations = ref([])
 const selected = ref(null)
 const plot = ref(null)
@@ -20,26 +22,44 @@ const tileError = computed(() => overview.value.tiles.some(t => failedTiles.valu
 let observer
 let disposed = false
 
-async function readPages(path) {
-  const rows = []
-  for (let page = 1; !disposed; page++) {
-    const { data: { data } } = await http.get(path, { params: { page, pageSize: 100 } })
-    rows.push(...data.items)
-    if (!data.items.length || rows.length >= Number(data.total)) break
+async function readPages(loader, current = () => true) {
+  const rows = new Map()
+  const pageSize = 100
+  for (let page = 1; !disposed && current(); page++) {
+    const data = await loader({ page, pageSize })
+    for (const item of data.items) rows.set(String(item.id), item)
+    if (!data.items.length || page * pageSize >= Number(data.total)) break
   }
-  return rows
+  return [...rows.values()]
+}
+
+function requestedStation() {
+  const id = route.query.stationId
+  return typeof id === 'string' ? stations.value.find((item) => String(item.id) === id) : undefined
 }
 
 watch(selected, async (station, _, onCleanup) => {
   let current = true
   onCleanup(() => { current = false })
   guns.value = []
+  if (!station) {
+    gunStatus.value = ''
+    return
+  }
   gunStatus.value = '正在读取充电枪…'
   try {
-    const rows = await readPages('/stations/' + station.id + '/guns')
+    const rows = await readPages((params) => listGuns(station.id, params), () => current)
     if (current) { guns.value = rows; gunStatus.value = '' }
   } catch (e) {
     if (current) gunStatus.value = e.response?.data?.message || '充电枪信息读取失败'
+  }
+})
+
+watch(() => route.query.stationId, () => {
+  const station = requestedStation()
+  if (station) {
+    selected.value = station
+    centerSelected()
   }
 })
 
@@ -47,10 +67,11 @@ onMounted(async () => {
   observer = new ResizeObserver(([entry]) => { bounds.value = entry.contentRect })
   observer.observe(plot.value)
   try {
-    const rows = await readPages('/stations')
+    const rows = await readPages(listStations)
     if (disposed) return
     stations.value = rows.sort((a,b) => a.stationCode.localeCompare(b.stationCode))
-    selected.value = rows[0] ?? null
+    selected.value = requestedStation() ?? rows[0] ?? null
+    if (requestedStation()) centerSelected()
   } catch (e) {
     message.value = e.response?.data?.message || '电站信息读取失败'
   } finally {
@@ -86,7 +107,7 @@ function endDrag(event) {
   if (drag?.id === event.pointerId) drag = null
 }
 function centerSelected() {
-  if (!overview.value.markers.some(m => m.station.id === selected.value.id)) return
+  if (!selected.value || !overview.value.markers.some(m => m.station.id === selected.value.id)) return
   const { x, y } = projectStation(selected.value)
   moveCamera(x, y, overview.value.camera.scale)
 }
@@ -150,14 +171,10 @@ function failed(event, url) {
         </div>
       </dl>
 
-<RouterLink
-  v-if="actor?.permissions?.includes('assets:read')"
-  class="btn charge-link"
-  :to="{ name: 'assets-stations', query: { stationId: selected.id } }"
->
-  查看场站档案
-  <AppIcon name="arrowRight" :size="17" />
-</RouterLink>
+      <RouterLink v-if="actor?.permissions?.includes('assets:read')" class="btn charge-link"
+        :to="{ name: 'assets-stations', query: { stationId: selected.id } }">
+        查看场站档案 <AppIcon name="arrowRight" :size="17" />
+      </RouterLink>
 
       <RouterLink v-if="actor?.memberUserId" class="btn btn-primary charge-link" :to="{name:'orders', query:{station:selected.id}}">
         选择本站充电枪 <AppIcon name="arrowRight" :size="17"/>

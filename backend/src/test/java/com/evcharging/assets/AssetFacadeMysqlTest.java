@@ -6,6 +6,7 @@ import com.evcharging.assets.security.AssetActor;
 import com.evcharging.assets.service.AssetException;
 import com.evcharging.assets.service.facade.AssetBillingBridge;
 import com.evcharging.assets.service.facade.AssetFacade;
+import com.evcharging.billing.integration.AssetPort;
 import com.evcharging.security.CurrentActor;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -58,6 +59,7 @@ class AssetFacadeMysqlTest {
             true, Set.of());
     @Autowired AssetFacade facade;
     @Autowired AssetBillingBridge billing;
+    @Autowired AssetPort billingPort;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager manager;
 
@@ -127,8 +129,10 @@ class AssetFacadeMysqlTest {
                 () -> facade.refreshPile(PILE, "MONITORING", "no-tx-timed-pile", ACTOR, now),
                 () -> facade.coordinatePileTimeout(PILE, now, "no-tx-scan"),
                 () -> facade.lockDeviceContext(PILE, FIRST),
+                () -> facade.lockGunForStop(FIRST),
                 () -> facade.recordHeartbeat(PILE, now),
                 () -> billing.lockDeviceContext(PILE, FIRST),
+                () -> billingPort.lockForStop(FIRST),
                 () -> billing.claimGun(FIRST, "no-tx-bridge-claim", actor),
                 () -> billing.refreshAvailability(FIRST, "billing", "no-tx-bridge-refresh", actor));
         for (Executable command : commands) {
@@ -149,9 +153,9 @@ class AssetFacadeMysqlTest {
         assertFixtureHasNoStateWrites();
     }
 
-    @ParameterizedTest(name = "device lock ordering with {0} blocked")
+    @ParameterizedTest(name = "billing stop lock ordering with {0} blocked")
     @CsvSource({"operator,0", "station,1", "charging_pile,2", "charging_gun,3", "charging_order,4"})
-    void billingLockContextTakesParentLocksBeforeChildren(String blockedTable, int precedingTables)
+    void billingStopTakesParentLocksBeforeChildren(String blockedTable, int precedingTables)
             throws Exception {
         List<String> assetTables = List.of("operator", "station", "charging_pile", "charging_gun");
         boolean orderLock = blockedTable.equals("charging_order");
@@ -166,14 +170,13 @@ class AssetFacadeMysqlTest {
         long rowId = blockedRow;
         var worker = Executors.newSingleThreadExecutor();
         try {
-            Future<DeviceContext> caller = tx().execute(blocker -> {
+            Future<?> caller = tx().execute(blocker -> {
                 jdbc.queryForObject("SELECT id FROM `" + blockedTable + "` WHERE id=? FOR UPDATE", Long.class, rowId);
-                Future<DeviceContext> contender = worker.submit(() -> tx().execute(transaction -> {
-                    DeviceContext context = billing.lockDeviceContext(PILE, FIRST);
+                Future<?> contender = worker.submit(() -> tx().executeWithoutResult(transaction -> {
+                    billingPort.lockForStop(orderLock ? FIRST : SECOND);
                     if (orderLock) {
                         jdbc.queryForObject("SELECT id FROM charging_order WHERE id=? FOR UPDATE", Long.class, rowId);
                     }
-                    return context;
                 }));
                 long waitThread = awaitingLockThread(blockedTable);
                 var heldTables = new HashSet<>(jdbc.queryForList("""
@@ -190,8 +193,7 @@ class AssetFacadeMysqlTest {
                 }
                 return contender;
             });
-            assertEquals(new DeviceContext(PILE, 900001L, 900001L, List.of(FIRST, SECOND)),
-                    caller.get(10, TimeUnit.SECONDS));
+            caller.get(10, TimeUnit.SECONDS);
             assertFixtureHasNoStateWrites();
         } finally {
             worker.shutdownNow();

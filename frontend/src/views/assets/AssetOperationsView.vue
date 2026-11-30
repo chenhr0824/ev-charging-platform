@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { getGun, getPile, listGuns, listHistory, listPiles, readAll } from '../../api/assets.js'
+import { getGun, getPile, listGuns, listHistory, listPiles, readAll } from '../../api/assetData.js'
 import AssetTag from '../../components/assets/AssetTag.vue'
 import { assetError, assetLabels, assetReason, assetTime, canAsset, publicAssetReader } from '../../components/assets/assetTools.js'
 import BaseDrawer from '../../components/BaseDrawer.vue'
