@@ -18,6 +18,10 @@ public final class BillingRequests {
     public record StartOrder(@NotNull Long gunId, @NotNull Long vehicleId) {
     }
 
+    public record MeterReading(@NotNull OffsetDateTime collectedAt,
+                               @NotNull @DecimalMin("0") @Digits(integer = 7, fraction = 3) BigDecimal energyKwh) {
+    }
+
     public record StopOrder(Long couponIssueId) {
     }
 

@@ -14,12 +14,16 @@
             </p>
           </div>
           <div class="actions">
+            <template v-if="canManage && order?.status === 'CHARGING'">
+              <el-button @click="recordMeter">录入累计电量</el-button>
+              <el-button @click="disconnect">报告断连</el-button>
+            </template>
             <el-button v-if="order?.status === 'CHARGING'" type="warning" @click="stop">结束充电</el-button>
             <el-button v-if="order?.status === 'CHARGING'" @click="cancelVisible = true">取消订单</el-button>
             <el-button v-if="order?.status === 'PENDING_PAYMENT'" type="primary" @click="openPay">
-              余额支付
+              {{ canManage ? '订单收款' : '余额支付' }}
             </el-button>
-            <template v-if="order?.status === 'REVIEWING'">
+            <template v-if="canManage && order?.status === 'REVIEWING'">
               <el-button type="success" @click="review('APPROVE')">复核通过</el-button>
               <el-button type="danger" @click="review('REJECT')">驳回</el-button>
             </template>
@@ -97,7 +101,7 @@
         <el-table-column label="支付时间" min-width="170">
           <template #default="{ row }">{{ formatTime(row.paidAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="100">
+        <el-table-column v-if="canManage" label="操作" width="100">
           <template #default="{ row }">
             <el-button link type="danger" @click="openRefund(row)">退款</el-button>
           </template>
@@ -119,16 +123,24 @@
       </el-table>
     </el-card>
 
-    <el-dialog v-model="payVisible" title="余额支付" width="26rem">
+    <el-dialog v-model="payVisible" :title="canManage ? '订单收款' : '余额支付'" width="26rem">
       <el-form label-width="6rem">
         <el-form-item label="支付流水号">
           <el-input v-model="payForm.paymentNo" />
+        </el-form-item>
+        <el-form-item v-if="canManage" label="收款渠道">
+          <el-select v-model="payForm.channel" style="width: 100%">
+            <el-option label="现金" value="CASH" />
+            <el-option label="余额" value="BALANCE" />
+          </el-select>
         </el-form-item>
         <el-form-item label="支付金额">
           <el-input-number v-model="payForm.amount" :min="0.01" :precision="2" :step="1" />
         </el-form-item>
       </el-form>
-      <p class="dialog-hint">演示环境不写 D 模块钱包流水，仅校验账户状态与余额。</p>
+      <p class="dialog-hint">
+        {{ canManage ? '员工可登记现金或余额收款；余额渠道会扣减车主钱包。' : '支付成功后可在会员钱包中查看此次扣款。' }}
+      </p>
       <template #footer>
         <el-button @click="payVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="pay">确认支付</el-button>
@@ -171,14 +183,17 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   ElAlert, ElButton, ElCard, ElDescriptions, ElDescriptionsItem, ElDialog, ElForm,
-  ElFormItem, ElInput, ElInputNumber, ElMessage, ElMessageBox, ElTable, ElTableColumn, ElTag
+  ElFormItem, ElInput, ElInputNumber, ElMessage, ElMessageBox, ElOption, ElSelect,
+  ElTable, ElTableColumn, ElTag
 } from 'element-plus'
+import { actor } from '../../session'
 import BillingNav from '../../components/billing/BillingNav.vue'
 import {
   cancelOrder, getOrder, listBillingDetails, listPayments, listRefunds,
-  payOrder, refundPayment, reviewOrder, stopOrder
+  payOrder, refundPayment, reviewOrder, stopOrder, reportMeter, disconnectOrder
 } from '../../api/billing'
 
+const canManage = computed(() => actor.value?.permissions?.includes('billing:manage'))
 const route = useRoute()
 const router = useRouter()
 const orderId = computed(() => route.params.orderId)
@@ -208,7 +223,7 @@ const payVisible = ref(false)
 const refundVisible = ref(false)
 const cancelVisible = ref(false)
 const cancelReason = ref('用户取消')
-const payForm = reactive({ paymentNo: '', amount: 0.01 })
+const payForm = reactive({ paymentNo: '', channel: 'BALANCE', amount: 0.01 })
 const refundForm = reactive({ paymentId: null, idempotencyKey: '', amount: 0.01, reason: '' })
 
 function formatTime(value) {
@@ -241,6 +256,7 @@ async function load() {
 
 function openPay() {
   payForm.paymentNo = newPaymentNo()
+  payForm.channel = canManage.value ? 'CASH' : 'BALANCE'
   payForm.amount = Number(order.value.remainingPayableAmount || 0) || 0.01
   payVisible.value = true
 }
@@ -250,7 +266,7 @@ async function pay() {
   try {
     await payOrder(orderId.value, {
       paymentNo: payForm.paymentNo,
-      channel: 'BALANCE',
+      channel: payForm.channel,
       amount: payForm.amount
     })
     ElMessage.success('支付成功')
@@ -287,6 +303,24 @@ async function refund() {
   } finally {
     submitting.value = false
   }
+}
+
+async function recordMeter() {
+  try {
+    const { value } = await ElMessageBox.prompt('本次充电累计电量（kWh）', '录入电表读数', {
+      inputPattern: /^\d{1,7}(\.\d{1,3})?$/, inputErrorMessage: '请输入非负电量，最多保留三位小数'
+    })
+    await reportMeter(orderId.value, { energyKwh: value, collectedAt: new Date().toISOString() })
+    await load()
+  } catch (error) { if (error instanceof Error) ElMessage.error(error.message) }
+}
+
+async function disconnect() {
+  try {
+    await ElMessageBox.confirm('结束本次充电，并将末次电量与费用送交复核？', '报告设备断连')
+    await disconnectOrder(orderId.value)
+    await load()
+  } catch (error) { if (error instanceof Error) ElMessage.error(error.message) }
 }
 
 async function stop() {

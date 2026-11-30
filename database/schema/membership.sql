@@ -156,6 +156,25 @@ CREATE TABLE member_user (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '车主/会员业务档案';
 
 -- ---------------------------------------------------------------------
+-- 7.1 member_identity_review 实名审核历史
+--     每次审核独立留痕；核验记录编号加密保存，申请人与审核人分列。
+-- ---------------------------------------------------------------------
+CREATE TABLE member_identity_review (
+  id                     BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '审核记录ID',
+  member_id              BIGINT UNSIGNED NOT NULL COMMENT '被审核会员ID',
+  reviewer_account_id    BIGINT UNSIGNED NOT NULL COMMENT '审核人账号ID',
+  decision               VARCHAR(20)     NOT NULL COMMENT '审核结论：APPROVED/REJECTED',
+  verification_ref_cipher VARBINARY(512) NOT NULL COMMENT '人工核验记录编号密文',
+  reviewed_at            DATETIME(3)     NOT NULL COMMENT '审核时间（UTC）',
+  PRIMARY KEY (id),
+  KEY idx_member_identity_review_member (member_id, reviewed_at),
+  KEY idx_member_identity_review_reviewer (reviewer_account_id, reviewed_at),
+  CONSTRAINT fk_member_identity_review_member FOREIGN KEY (member_id) REFERENCES member_user (id),
+  CONSTRAINT fk_member_identity_review_reviewer FOREIGN KEY (reviewer_account_id) REFERENCES sys_account (id),
+  CONSTRAINT chk_member_identity_review_decision CHECK (decision IN ('APPROVED', 'REJECTED'))
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '会员实名审核历史';
+
+-- ---------------------------------------------------------------------
 -- 8. member_vehicle 车辆档案
 -- ---------------------------------------------------------------------
 CREATE TABLE member_vehicle (

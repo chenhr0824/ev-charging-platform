@@ -96,13 +96,14 @@ start-local.cmd
 python scripts/test_local_database.py
 python scripts/test_local_chain.py
 python scripts/test_local_membership.py
+python scripts/test_local_requests.py
 python scripts/test_local_monitoring.py
 python scripts/test_local_settlement.py
 ```
 
 默认前端端口 5173，后端优先 8080，数据库端口 33319。前后端端口被占用时自动选择备选并打印地址。验收脚本从演示目录读取实际端口，监控工单脚本需要等待五分钟恢复观察。可以用 `EV_LOCAL_HOME`（英文路径）、`EV_LOCAL_DB_PORT`、`EV_LOCAL_API_PORT`、`EV_LOCAL_WEB_PORT` 指定目录或端口。日志与独立 MySQL 数据位于 `%LOCALAPPDATA%\EVChargingCourse`。当前本机验收使用 MySQL 8.0.44。
 
-电站地图从 `GET /api/stations` 读取当前账号可见场站，测试点使用高德坐标。可直接点“在高德地图查看此站”。要启用站内高德底图，请在 `frontend/.env.local` 设置 `VITE_AMAP_KEY` 和 `VITE_AMAP_SECURITY_CODE` 为本机开发使用的 Web 端 JS Key 和安全密钥，重启前端。无凭据或 SDK 加载失败时可用坐标图选站开充。
+登录页提供五个演示账号，统一密码为 `Demo123!`。车主 `demo_owner_01`、车队 `demo_fleet_01`、场站运维 `demo_staff_03`、客服与结算专员 `demo_staff_02`、平台管理员 `demo_staff_04`。结算双签由管理员确认平台方、专员确认其授权运营商。
 
 手动升级旧库前先备份。已有的全局峰平谷配置通过 `database/migrations/20261121_station_periods.sql` 迁移到每个场站，实名资料与新人券配置通过 `database/migrations/20261121_membership_enrollment.sql` 安装。监控历史使用 database/migrations/20261121_monitor_partitions.sql 保留原时间边界并增加桩号子分区。对旧统一演示数据可再执行 database/seed/upgrade_demo.sql 以补齐地图坐标、缺少的费率及新人券。
 
@@ -123,6 +124,13 @@ Run `SOURCE` with each pending migration path in the table. Reserve `database/in
 Verify `v_station_facility_status`, `v_available_charging_gun`, `v_asset_status_history`, and `v_pile_warranty_due` with `SELECT … LIMIT 1`. Use `SHOW PROCEDURE STATUS` and `SHOW TRIGGERS` in the target database to check `sp_register_charging_gun`, `trg_gun_validate_insert`, `trg_gun_validate_update`, and `trg_pile_validate_capacity_power`. The A scripts operate in the selected schema. Follow each other module's installation instructions for its own objects.
 
 On the first start of a fresh demo database, `scripts/start_local.py` loads the module scripts under `database/objects/` automatically. For a reused demo database, follow the upgrade steps above.
+电站地图打开后自动展示账号可见的全部场站。可用滚轮或加减按钮缩放，按住地图拖动，点“显示全部”回到全景。20 个示例站使用固定的北京海淀模拟点位，详情显示地址和 GCJ-02 经纬度。点击地图上的站点编号可查看地址、营业时间、停车费、充电枪总数和可用数，并进入本站选枪。街道底图使用 OpenStreetMap，无需配置 Key。打开本机启动脚本会将 20 个示例站各补到至少三把枪。
+
+手动升级旧库前先备份。已有的全局峰平谷配置通过 `database/migrations/20261121_station_periods.sql` 迁移到每个场站，实名和活动编号字段通过 `database/migrations/20261121_membership_enrollment.sql` 安装。监控历史使用 database/migrations/20261121_monitor_partitions.sql 保留原时间边界并增加桩号子分区。运行旧库升级时先确认已安装之前的 A 模块迁移，随后在所选库重新加载业务视图。对旧统一演示数据可再执行 database/seed/upgrade_demo.sql 以补齐地图坐标、缺少的费率及新人券。
+
+旧演示库可在安装会员字段后单独执行 `database/seed/demo_welcome_coupon.sql`，仅补齐缺失的新人券活动。脚本可重复执行，已配置的活动及发券进度会保留。`start-local.cmd` 会自动检查会员字段并补齐演示活动。
+
+旧库按顺序执行 `database/migrations/20261121_service_request.sql` 和 `database/migrations/20261122_direct_fault_reports.sql`，已有的订单报障和企业申请会保留。通过 `start-local.cmd` 启动的演示库会自动应用这两项迁移。
 
 ### 手动分步启动（Windows CMD）
 
@@ -178,7 +186,7 @@ On the first start of a fresh demo database, `scripts/start_local.py` loads the 
 - 车队账号只能管理自身车队；当前 ADMIN 的跨车队访问要求明确配置 `allOperators=true`。现有模型没有运营商到车队的授权映射，限制在部分运营商的 ADMIN 不能据此推导可管理的车队范围，需后续协调数据模型。
 - 零元订单直接完成结算并保留未用券，正金额订单按实际抵扣金额核销一次。
 
-真实 MySQL 集成测试仅在设置 `EV_TEST_MYSQL_URL` 时启用，并要求同时提供 `EV_TEST_MYSQL_USER`、`EV_TEST_MYSQL_PASSWORD`、`EV_TEST_MYSQL_DATADIR` 和 `EV_TEST_MYSQL_UUID`。测试会校验实例路径及 UUID 并修改测试数据，只能对按[统一测试数据说明](docs/shared/统一测试数据说明.md)初始化并导入 D 授权的独立临时 MySQL 8.0.44 实例运行；还需为测试进程设置与演示样例匹配的两个敏感字段密钥环境变量。未设置测试 URL 时这些 MySQL 测试会跳过。
+真实 MySQL 集成测试仅在设置 `EV_TEST_MYSQL_URL` 时启用，并要求同时提供 `EV_TEST_MYSQL_USER`、`EV_TEST_MYSQL_PASSWORD`、`EV_TEST_MYSQL_DATADIR` 和 `EV_TEST_MYSQL_UUID`。测试会校验实例路径及 UUID 并修改测试数据，只能对按[统一测试数据说明](docs/shared/统一测试数据说明.md)初始化并导入 D 授权的独立临时 MySQL 8.0.x 或 8.4.x 实例运行；还需为测试进程设置与演示样例匹配的两个敏感字段密钥环境变量。未设置测试 URL 时这些 MySQL 测试会跳过。
 
 ## 统一技术栈
 
@@ -302,3 +310,11 @@ Content-Type: application/json
 ## 本地 A＋D 联调版
 
 A后端已接入D真实身份服务，执行结果和启动步骤见 docs/assets/A-D联调结果.md。演示RBAC补齐ADMIN的assets:write权限，与统一接口规范保持一致。
+
+### 车主与企业服务
+
+登录后打开“报障、评价与企业申请”。车主选择本人订单报障，运维按运营商范围回复。已支付订单支持一次 1–5 星评价。企业可以申请对公结算或专属价格，平台管理员审批，企业可查看回复。企业协议的价格和结算周期由双方另行约定，审批本身不改变已有账单。
+
+地图页保留全部场站坐标。选中站点后点“查看本站街道地图（OpenStreetMap）”即可查看免 Key 的在线底图，需要网络。转换显示坐标时保留数据库原值。未启用在线地图时仍可选站开充。
+
+差异调账脚本在新演示库的十月账期核对 90 元基础应结、调减 2 元、双签后 88 元，并测试开票上限。已完成旧版十月账期的演示库可保留，使用新的空 EV_LOCAL_HOME 运行该场景。

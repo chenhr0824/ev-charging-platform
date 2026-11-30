@@ -10,10 +10,12 @@ import java.util.Map;
 
 @Mapper
 public interface CouponMapper {
-    long countCoupons(@Param("userId") Long userId, @Param("status") String status);
+    long countCoupons(@Param("userId") Long userId, @Param("status") String status,
+                      @Param("now") LocalDateTime now);
 
     List<IssueRow> pageCoupons(@Param("userId") Long userId, @Param("status") String status,
-                               @Param("offset") long offset, @Param("pageSize") int pageSize);
+                               @Param("now") LocalDateTime now, @Param("offset") long offset,
+                               @Param("pageSize") int pageSize);
 
     String memberLevel(@Param("userId") Long userId);
 
@@ -56,7 +58,7 @@ public interface CouponMapper {
                        Long applicableStationId, String targetMemberLevel, Long targetFleetId,
                        Long targetUserId, String targetRule, LocalDateTime validFrom, LocalDateTime validTo,
                        int totalQuota, int issuedCount, int redeemedCount, String redeemRule, String status, Long createdBy,
-                       LocalDateTime createdAt, LocalDateTime updatedAt) {
+                       LocalDateTime createdAt, LocalDateTime updatedAt, String campaignKey) {
     }
 
     record IssueRow(Long id, Long activityId, Long userId, String couponCode, BigDecimal faceValueSnapshot,

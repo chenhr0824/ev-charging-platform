@@ -1,5 +1,6 @@
 package com.evcharging.membership.mapper;
 
+import com.evcharging.membership.dto.FleetBill;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -33,6 +34,11 @@ public interface FleetMapper {
                      @Param("periodStart") LocalDate periodStart);
 
     List<MemberUsage> memberUsage(@Param("fleetId") Long fleetId, @Param("periodStart") LocalDate periodStart);
+
+    FleetBill.Totals billTotals(@Param("fleetId") Long fleetId, @Param("periodStart") LocalDate periodStart);
+
+    List<FleetBill.Order> billedOrders(@Param("fleetId") Long fleetId, @Param("periodStart") LocalDate periodStart,
+                                      @Param("offset") long offset, @Param("pageSize") int pageSize);
 
     record MemberRow(Long id, Long accountId, Long fleetId, BigDecimal memberMonthlyLimit, String status) {
     }

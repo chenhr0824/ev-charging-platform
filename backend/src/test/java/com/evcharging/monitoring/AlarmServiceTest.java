@@ -92,8 +92,8 @@ class AlarmServiceTest {
 
     @Test
     void pageFiltersByTimeRange() {
-        LocalDateTime from = LocalDateTime.of(2026, 12, 1, 0, 0);
-        LocalDateTime to = LocalDateTime.of(2026, 12, 3, 0, 0);
+        LocalDateTime from = LocalDateTime.of(2026, 11, 1, 0, 0);
+        LocalDateTime to = LocalDateTime.of(2026, 11, 3, 0, 0);
         PageResult<DeviceAlarm> page = alarmService.page(null, null, null, null, null, from, to, null, 1, 50);
         assertThat(page.total()).isEqualTo(20);
     }
@@ -101,7 +101,7 @@ class AlarmServiceTest {
     @Test
     void pageRejectsInvertedTimeRange() {
         assertThatThrownBy(() -> alarmService.page(null, null, null, null, null,
-                LocalDateTime.of(2026, 12, 3, 0, 0), LocalDateTime.of(2026, 12, 1, 0, 0), null, 1, 10))
+                LocalDateTime.of(2026, 11, 3, 0, 0), LocalDateTime.of(2026, 11, 1, 0, 0), null, 1, 10))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("INVALID_TIME_RANGE");
     }

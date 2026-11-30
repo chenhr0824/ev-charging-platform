@@ -27,7 +27,7 @@ const display = computed(() => {
 
 <template>
   <div class="soc">
-    <div class="cell" role="img" :aria-label="`可用余额占比 ${display}`">
+    <div class="soc-cell" role="img" :aria-label="`可用余额占比 ${display}`">
       <span v-for="(state, index) in segments" :key="index" class="seg" :class="state" />
     </div>
     <div class="soc-read">

@@ -1,5 +1,6 @@
 <script setup>
 import FleetEnrollment from './FleetEnrollment.vue'
+import FleetBillPanel from './FleetBillPanel.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../../components/AppIcon.vue'
@@ -7,13 +8,14 @@ import BaseDrawer from '../../components/BaseDrawer.vue'
 import PagerBar from '../../components/PagerBar.vue'
 import StateBlock from '../../components/StateBlock.vue'
 import {
-  getFleet, getFleetMembers, getFleetUsage, updateFleetLimit, updateFleetMemberLimit
+  getFleet, getFleetMembers, getFleetUsage, updateFleetContact, updateFleetLimit, updateFleetMemberLimit
 } from '../../api/membership.js'
 import { useResource } from '../../composables/useResource.js'
 import { pageData, payload } from '../../utils/api.js'
 import { errorMessage, errorTitle, fieldError } from '../../utils/apiError.js'
 import { commonStatuses } from '../../utils/labels.js'
-import { currentPeriod, lastMonths, money, optionalMoneyInput, percent } from '../../utils/format.js'
+import { currentPeriod, money, optionalMoneyInput, percent } from '../../utils/format.js'
+import { phoneError } from '../../utils/phone.js'
 import { showToast } from '../../composables/useToast.js'
 import { actor } from '../../session.js'
 
@@ -22,17 +24,15 @@ const router = useRouter()
 const fleetId = computed(() => route.params.fleetId ? String(route.params.fleetId) : '')
 const lookup = ref('')
 const lookupError = ref('')
-const period = ref(currentPeriod())
-const periods = lastMonths(6)
 const currentPeriodKey = currentPeriod()
-const currentUsage = ref(null)
-const currentUsageLoading = ref(false)
-const currentUsageError = ref(null)
+const period = ref(currentPeriodKey)
 const memberPage = ref(1)
 const memberPageSize = 10
 
-const { data: fleetData, loading: fleetLoading, error: fleetError, load: loadFleet } = useResource((id) => getFleet(id).then(payload))
+const { data: fleetData, loading: fleetLoading, error: fleetError, load: loadFleet, reset: resetFleet } = useResource((id) => getFleet(id).then(payload))
 const { data: usageData, loading: usageLoading, error: usageError, load: loadUsage } = useResource((id, value) => getFleetUsage(id, value).then(payload))
+const { data: currentUsage, loading: currentUsageLoading, error: currentUsageError, load: loadCurrentUsage, reset: resetCurrentUsage } =
+  useResource((id) => getFleetUsage(id, currentPeriodKey).then(payload))
 const { data: membersData, loading: membersLoading, error: membersError, load: loadMembers } = useResource((id, params) => getFleetMembers(id, params).then(pageData))
 
 const fleetStatus = computed(() => commonStatuses[fleetData.value?.status] ?? { label: fleetData.value?.status ?? '—', tone: 'b-neutral' })
@@ -48,6 +48,34 @@ const members = computed(() => membersData.value?.items ?? [])
 const memberTotal = computed(() => membersData.value?.total ?? 0)
 const usageMap = computed(() => new Map((usageData.value?.items ?? []).map((item) => [String(item.userId), item])))
 const currentUsageMap = computed(() => new Map((currentLimitUsage.value?.items ?? []).map((item) => [String(item.userId), item])))
+const contactPhone = ref('')
+const contactError = ref('')
+const savingContact = ref(false)
+
+async function saveContact(phone) {
+  const id = fleetId.value
+  if (phone !== null) {
+    const invalid = phoneError(phone)
+    if (invalid) {
+      contactError.value = invalid
+      return
+    }
+  }
+  savingContact.value = true
+  contactError.value = ''
+  try {
+    await updateFleetContact(id, phone)
+    if (id === fleetId.value) {
+      contactPhone.value = ''
+      await loadFleet(id)
+      showToast(phone === null ? '车队联系电话已清除' : '车队联系电话已更新')
+    }
+  } catch (caught) {
+    if (id === fleetId.value) contactError.value = fieldError(caught)
+  } finally {
+    savingContact.value = false
+  }
+}
 
 function usageOf(member) {
   const row = usageMap.value.get(String(member.id))
@@ -61,15 +89,7 @@ function usageOf(member) {
 
 async function ensureCurrentUsage() {
   if (period.value === currentPeriodKey || currentUsage.value || currentUsageLoading.value) return
-  currentUsageLoading.value = true
-  currentUsageError.value = null
-  try {
-    currentUsage.value = payload(await getFleetUsage(fleetId.value, currentPeriodKey))
-  } catch (caught) {
-    currentUsageError.value = caught
-  } finally {
-    currentUsageLoading.value = false
-  }
+  await loadCurrentUsage(fleetId.value)
 }
 
 function loadMembersPage() {
@@ -80,6 +100,20 @@ function loadMembersPage() {
 function loadUsagePeriod() {
   if (!fleetId.value) return
   loadUsage(fleetId.value, period.value)
+}
+
+function choosePeriod(event) {
+  const input = event.target
+  if (input.validity.valid) period.value = input.value
+  else input.value = period.value
+}
+
+function refreshEnrollment() {
+  if (!fleetId.value) return
+  resetCurrentUsage()
+  loadMembersPage()
+  loadUsagePeriod()
+  ensureCurrentUsage()
 }
 
 function changeMemberPage(next) {
@@ -98,6 +132,10 @@ function submitLookup() {
 }
 
 watch(fleetId, (id) => {
+  resetFleet()
+  resetCurrentUsage()
+  contactPhone.value = ''
+  contactError.value = ''
   if (!id) {
     if (actor.value?.fleetId) {
       router.replace({ name: 'fleet', params: { fleetId: String(actor.value.fleetId) } })
@@ -105,11 +143,10 @@ watch(fleetId, (id) => {
     return
   }
   memberPage.value = 1
-  currentUsage.value = null
-  currentUsageError.value = null
   loadFleet(id)
   loadUsage(id, period.value)
   loadMembers(id, { page: 1, pageSize: memberPageSize })
+  ensureCurrentUsage()
 }, { immediate: true })
 
 watch(period, () => {
@@ -237,7 +274,7 @@ async function submitMemberLimit() {
 </script>
 
 <template>
-  <FleetEnrollment :fleet-id="fleetId" @updated="fleetId && loadMembers(fleetId, {page: memberPage, pageSize: memberPageSize})" />
+  <FleetEnrollment v-if="!fleetId || fleetData?.id === fleetId" :fleet-id="fleetId" @updated="refreshEnrollment" />
   <div v-if="!fleetId" class="page-head">
     <div>
       <h1>车队管理</h1>
@@ -267,9 +304,8 @@ async function submitMemberLimit() {
       <div class="page-actions period-field">
         <div class="field">
           <label for="fleet-period">账期</label>
-          <select id="fleet-period" v-model="period" class="control">
-            <option v-for="item in periods" :key="item.key" :value="item.key">{{ item.key }}</option>
-          </select>
+          <input id="fleet-period" class="control" type="month" min="1000-01" max="9999-12"
+            :value="period" required @change="choosePeriod" />
         </div>
       </div>
     </div>
@@ -325,6 +361,17 @@ async function submitMemberLimit() {
             <dt>联系电话</dt>
             <dd class="mono">{{ fleetData?.contactPhoneMask || '—' }}</dd>
           </dl>
+          <form class="field" style="margin-top: 16px" @submit.prevent="saveContact(contactPhone)">
+            <label for="fleet-contact">更新联系电话</label>
+            <input id="fleet-contact" v-model.trim="contactPhone" class="control" type="tel"
+              maxlength="16" pattern="(?!\+?0+$)\+?[0-9]{7,15}" autocomplete="tel" required>
+            <p v-if="contactError" class="form-error" role="alert">{{ contactError }}</p>
+            <div class="page-actions">
+              <button class="btn btn-sm" type="submit" :disabled="savingContact">保存联系电话</button>
+              <button v-if="fleetData?.contactPhoneMask" class="btn btn-sm" type="button"
+                :disabled="savingContact" @click="saveContact(null)">清除联系电话</button>
+            </div>
+          </form>
         </template>
       </div>
 
@@ -384,6 +431,7 @@ async function submitMemberLimit() {
         </template>
       </div>
     </div>
+    <FleetBillPanel v-if="fleetData?.id === fleetId" :fleet-id="fleetId" :period="period" />
   </template>
 
   <BaseDrawer :open="fleetLimitOpen" title="调整车队额度" @close="fleetLimitOpen = false">

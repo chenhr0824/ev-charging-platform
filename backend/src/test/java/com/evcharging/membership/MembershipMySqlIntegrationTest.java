@@ -76,7 +76,9 @@ class MembershipMySqlIntegrationTest {
         assertTrue(System.getenv("EV_TEST_MYSQL_URL").startsWith("jdbc:mysql://127.0.0.1:"));
         assertEquals(normalizePath(expectedDir), normalizePath(jdbc.queryForObject("SELECT @@datadir", String.class)));
         assertEquals(expectedUuid, jdbc.queryForObject("SELECT @@server_uuid", String.class));
-        assertTrue(jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0].equals("8.0.44"));
+        String version = jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0];
+        assertTrue(version.startsWith("8.0.") || version.startsWith("8.4."),
+                "需要 MySQL 8.0.x 或 8.4.x，实际版本为 " + version);
         assertEquals("ev_charging", jdbc.queryForObject("SELECT DATABASE()", String.class));
         assertEquals("+00:00", jdbc.queryForObject("SELECT @@session.time_zone", String.class));
     }
@@ -94,7 +96,7 @@ class MembershipMySqlIntegrationTest {
         mvc.perform(get("/api/me/profile").session(owner.session())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.id").value("1"));
         mvc.perform(get("/api/me/vehicles").session(owner.session())).andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.total").isNumber());
+                .andExpect(jsonPath("$.data.total").value("1"));
         mvc.perform(get("/api/roles").session(owner.session())).andExpect(status().isForbidden());
         mvc.perform(get("/api/fleets/2").session(fleet.session())).andExpect(status().isForbidden());
         mvc.perform(get("/api/roles").session(admin.session())).andExpect(status().isOk());
@@ -113,10 +115,10 @@ class MembershipMySqlIntegrationTest {
                 .contentType("application/json").content(json.writeValueAsString(seededVehicle)))
                 .andExpect(status().isConflict());
 
-        String phone = "+8613800000911";
+        String phone = "13800000911";
         mvc.perform(patch("/api/me/profile").session(owner.session()).header("X-CSRF-TOKEN", owner.token())
-                .contentType("application/json").content(json.writeValueAsString(Map.of("phone", phone))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.phoneMask").value("+86****0911"));
+                .contentType("application/json").content(json.writeValueAsString(Map.of("phone", "+86" + phone))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.phoneMask").value("138****0911"));
         var cipher = jdbc.queryForObject("SELECT phone_cipher FROM sys_account WHERE id=1", byte[].class);
         assertNotNull(cipher);
         assertEquals(phone, sensitive.decrypt(cipher));
@@ -369,11 +371,14 @@ class MembershipMySqlIntegrationTest {
         preview = mvc.perform(get("/api/me/coupons").session(ownerSession.session()).param("stationId", "1")
                 .param("orderAmount", "0.00")).andExpect(status().isOk()).andReturn();
         assertTrue(coupon(preview.getResponse().getContentAsString(StandardCharsets.UTF_8), issue).path("eligible").asBoolean());
-        var zeroConflict = assertThrows(BusinessException.class, () -> tx().execute(status -> {
+        var zero = tx().execute(status -> {
             lockCouponContext(order);
             return member.redeemCoupon(1L, order, 1L, issue, money("0.00"), now, owner(1));
-        }));
-        assertEquals("STATE_CONFLICT", zeroConflict.code());
+        });
+        assertNotNull(zero);
+        assertEquals(money("0.00"), zero.discountAmount());
+        assertNull(zero.redemptionId());
+        assertEquals(0L, id("SELECT COUNT(*) FROM coupon_redemption WHERE issue_id=?", issue));
         jdbc.update("UPDATE coupon_issue SET threshold_snapshot=20.00 WHERE id=?", issue);
         assertEquals("COUPON_UNAVAILABLE", assertThrows(BusinessException.class, () ->
                 redeem(order, issue, now.plusSeconds(7200), owner(1))).code());

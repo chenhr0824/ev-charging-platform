@@ -31,6 +31,8 @@ async function post(url, data) {
 export const listOrders = (params) => get('/orders', params)
 export const getOrder = (orderId) => get(`/orders/${orderId}`)
 export const startOrder = (body) => post('/orders', body)
+export const reportMeter = (id, body) => post(`/orders/${id}/meter`, body)
+export const disconnectOrder = id => post(`/orders/${id}/disconnect`, {})
 export const stopOrder = (orderId, body = {}) => post(`/orders/${orderId}/stop`, body)
 export const cancelOrder = (orderId, body) => post(`/orders/${orderId}/cancel`, body)
 export const listBillingDetails = (orderId, params) => get(`/orders/${orderId}/billing-details`, params)

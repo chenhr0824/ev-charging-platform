@@ -169,11 +169,56 @@ def start():
         sql("GRANT SELECT,INSERT,UPDATE,DELETE,EXECUTE ON ev_charging.* TO 'ev_app'@'localhost'")
         ready.touch()
 
+    enrollment_columns = sql("""
+        SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='ev_charging'
+        AND ((table_name='member_user' AND column_name='legal_name_cipher')
+          OR (table_name='coupon_activity' AND column_name='campaign_key'))
+    """)
+    if enrollment_columns != "2":
+        script = ROOT / "database/migrations/20261121_membership_enrollment.sql"
+        run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+    review_history_tables = sql("""
+        SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ev_charging'
+        AND table_name='member_identity_review'
+    """)
+    if review_history_tables != "1":
+        script = ROOT / "database/migrations/20261122_identity_review_audit.sql"
+        run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+    script = ROOT / "database/seed/demo_welcome_coupon.sql"
+    run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+
     partition_marker = STATE / "monitor-partitions-v2.ready"
     if not partition_marker.exists():
         for script in ("database/migrations/20261121_monitor_partitions.sql", "database/seed/upgrade_demo.sql"):
             run(cli + ["ev_charging"], input=(ROOT / script).read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
         partition_marker.touch()
+    location_marker = STATE / "demo-beijing-locations.ready"
+    if not location_marker.exists():
+        run(cli + ["ev_charging"], input=(ROOT / "database/seed/demo_station_locations.sql").read_bytes(),
+            env=db_env, stdout=subprocess.DEVNULL)
+        location_marker.touch()
+    guns_marker = STATE / "all-demo-stations-three-guns.ready"
+    if not guns_marker.exists():
+        run(cli + ["ev_charging"], input=(ROOT / "database/seed/demo_station_guns.sql").read_bytes(),
+            env=db_env, stdout=subprocess.DEVNULL)
+        guns_marker.touch()
+    requests_marker = STATE / "service-requests.ready"
+    if not requests_marker.exists():
+        for script in ("database/migrations/20261121_service_request.sql", "database/seed/service_requests.sql"):
+            run(cli + ["ev_charging"], input=(ROOT / script).read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+        requests_marker.touch()
+    direct_fault_marker = STATE / "direct-fault-reports.ready"
+    if not direct_fault_marker.exists():
+        script = ROOT / "database/migrations/20261122_direct_fault_reports.sql"
+        run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+        direct_fault_marker.touch()
+    if sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='ev_charging' AND table_name='charging_order' AND column_name='last_meter_at'") == "0":
+        sql("ALTER TABLE ev_charging.charging_order ADD COLUMN last_meter_at DATETIME(3) NULL")
+    accounts_marker = STATE / "five-demo-accounts.ready"
+    if not accounts_marker.exists():
+        run(cli + ["ev_charging"], input=(ROOT / "database/seed/demo_five_accounts.sql").read_bytes(),
+            env=db_env, stdout=subprocess.DEVNULL)
+        accounts_marker.touch()
     app_secret = STATE / "app-password"
     if not app_secret.is_file():
         new_password = secrets.token_hex(32)
@@ -185,6 +230,7 @@ def start():
                SPRING_DATASOURCE_URL=f"jdbc:mysql://127.0.0.1:{DB_PORT}/ev_charging?connectionTimeZone=UTC",
                SPRING_DATASOURCE_USERNAME="ev_app", SPRING_DATASOURCE_PASSWORD=app_password,
                EV_PII_ENCRYPTION_KEY=demo_key, EV_PII_HMAC_KEY=demo_key)
+    env["MONITORING_SCAN_ENABLED"] = "true"
     env["APP_DEMO_HEARTBEAT"] = "true"
     env["MONITORING_SCAN_OFFLINE_START_DELAY_MS"] = "30000"
     invoices = STATE / "invoices"

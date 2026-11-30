@@ -26,7 +26,8 @@ public record CouponActivity(
         String status,
         @JsonSerialize(using = ToStringSerializer.class) Long createdByAccountId,
         @JsonFormat(shape = JsonFormat.Shape.STRING) Instant createdAt,
-        @JsonFormat(shape = JsonFormat.Shape.STRING) Instant updatedAt) {
+        @JsonFormat(shape = JsonFormat.Shape.STRING) Instant updatedAt,
+        boolean selfClaimOnly) {
 
     public record Draft(String activityName, BigDecimal faceValue, BigDecimal thresholdAmount,
                         Instant validFrom, Instant validTo, int totalQuota, Long applicableStationId,

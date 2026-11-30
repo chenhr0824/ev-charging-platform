@@ -84,7 +84,7 @@ export const roleMeta = {
   FLEET: { label: '车队管理员', tone: 'b-info' },
   OPS: { label: '运营人员', tone: 'b-neutral' },
   FINANCE_PLATFORM: { label: '平台财务', tone: 'b-warn' },
-  FINANCE_OPERATOR: { label: '运营商财务', tone: 'b-warn' },
+  FINANCE_OPERATOR: { label: '客服与结算专员', tone: 'b-warn' },
   ADMIN: { label: '系统管理员', tone: 'b-perilla' }
 }
 
@@ -137,21 +137,20 @@ export const demoGrants = {
     'assets:read', 'billing:manage', 'settlement:read',
     'settlement:prepare', 'settlement:confirm-platform', 'invoice:manage'
   ],
-  FINANCE_OPERATOR: ['assets:read', 'settlement:read', 'settlement:confirm-operator'],
+  FINANCE_OPERATOR: ['assets:read', 'billing:manage', 'invoice:manage', 'settlement:read', 'settlement:prepare', 'settlement:confirm-operator'],
   ADMIN: [
     'assets:read', 'assets:review', 'billing:manage', 'monitoring:read', 'monitoring:manage',
     'fleet:manage', 'membership:manage', 'settlement:read', 'settlement:prepare',
-    'invoice:manage', 'security:manage'
+    'invoice:manage', 'security:manage', 'settlement:confirm-platform'
   ]
 }
 
 export const demoAccounts = [
-  { accountId: '1', label: 'demo_owner_01', kind: '车主账号', type: 'OWNER', role: 'OWNER', memberUserId: '1', status: 'ACTIVE' },
-  { accountId: '21', label: 'demo_fleet_01', kind: '车队账号', type: 'FLEET', role: 'FLEET', status: 'ACTIVE' },
-  { accountId: '41', label: 'demo_staff_01', kind: '平台财务', type: 'STAFF', role: 'FINANCE_PLATFORM', status: 'ACTIVE' },
-  { accountId: '42', label: 'demo_staff_02', kind: '运营商财务', type: 'STAFF', role: 'FINANCE_OPERATOR', status: 'ACTIVE' },
-  { accountId: '43', label: 'demo_staff_03', kind: '运营人员', type: 'STAFF', role: 'OPS', status: 'ACTIVE' },
-  { accountId: '44', label: 'demo_staff_04', kind: '系统管理员', type: 'STAFF', role: 'ADMIN', status: 'ACTIVE' }
+  { accountId: '1', label: 'demo_owner_01', kind: '车主', type: 'OWNER', role: 'OWNER', memberUserId: '1', status: 'ACTIVE' },
+  { accountId: '21', label: 'demo_fleet_01', kind: '车队', type: 'FLEET', role: 'FLEET', status: 'ACTIVE' },
+  { accountId: '42', label: 'demo_staff_02', kind: '客服与结算专员', type: 'STAFF', role: 'FINANCE_OPERATOR', status: 'ACTIVE' },
+  { accountId: '43', label: 'demo_staff_03', kind: '场站运维', type: 'STAFF', role: 'OPS', status: 'ACTIVE' },
+  { accountId: '44', label: 'demo_staff_04', kind: '平台管理员', type: 'STAFF', role: 'ADMIN', status: 'ACTIVE' }
 ]
 
 const businessStates = {

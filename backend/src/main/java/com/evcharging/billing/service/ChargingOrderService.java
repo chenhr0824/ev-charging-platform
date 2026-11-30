@@ -151,17 +151,63 @@ public class ChargingOrderService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order stop(CurrentActor actor, long orderId, BillingRequests.StopOrder request) {
+        return finish(actor, orderId, request, false);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BillingViews.Order recordMeter(CurrentActor actor, long orderId, BillingRequests.MeterReading reading) {
+        access.requireBillingManage(actor);
+        ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
+        access.requireRead(actor, order);
+        LocalDateTime at = TimeSupport.toDatabase(reading.collectedAt().toInstant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
+        if (!"CHARGING".equals(order.status) || !at.isAfter(order.startTime)
+                || at.isAfter(TimeSupport.toDatabase(clock.instant()))
+                || reading.energyKwh().compareTo(order.energyKwh) < 0
+                || (order.lastMeterAt != null && (at.isBefore(order.lastMeterAt)
+                || (at.equals(order.lastMeterAt) && reading.energyKwh().compareTo(order.energyKwh) != 0)))) {
+            throw BusinessException.conflict("STATE_CONFLICT", "读数状态、电量或时间顺序无效");
+        }
+        order.lastMeterAt = at;
+        order.energyKwh = reading.energyKwh();
+        orderMapper.updateMeter(order);
+        return orderView(orderMapper.selectById(orderId));
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public BillingViews.Order disconnect(CurrentActor actor, long orderId) {
+        access.requireBillingManage(actor);
+        return finish(actor, orderId, null, true);
+    }
+
+    /**
+     * 共享锁序：定位会员与设备后，依次锁会员/车队、桩枪、订单。
+     * 设备锁由 A 的 lockGunForStop 复用，后续 refreshAvailability 不会倒序抢锁。
+     */
+    private ChargingOrder lockForStop(CurrentActor actor, long orderId) {
+        ChargingOrder located = orderMapper.selectById(orderId);
+        access.requireRead(actor, located);
+        if (!"CHARGING".equals(located.status)) {
+            throw BusinessException.conflict("STATE_CONFLICT", "订单已不在充电中");
+        }
+        memberPort.lockForStop(located.userId, located.fleetIdSnapshot);
+        assetPort.lockForStop(located.gunId);
         ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
         access.requireRead(actor, order);
         if (!"CHARGING".equals(order.status)) {
-            throw BusinessException.conflict("STATE_CONFLICT", "只有充电中的订单可以结束");
+            throw BusinessException.conflict("STATE_CONFLICT", "订单已不在充电中");
         }
+        return order;
+    }
+
+    private BillingViews.Order finish(CurrentActor actor, long orderId, BillingRequests.StopOrder request,
+                                      boolean disconnected) {
+        ChargingOrder order = lockForStop(actor, orderId);
         Instant start = TimeSupport.toInstant(order.startTime);
-        Instant end = clock.instant();
+        Instant end = disconnected && order.lastMeterAt != null ? TimeSupport.toInstant(order.lastMeterAt) : clock.instant();
         if (!end.isAfter(start)) {
             end = start.plusMillis(1);
         }
-        BigDecimal energy = meter.readEndEnergy(order, end);
+        BigDecimal energy = order.lastMeterAt != null || disconnected ? order.energyKwh : meter.readEndEnergy(order, end);
         ChargingRuleService.PricingContext pricing =
                 ruleService.loadPricingContext(order.stationIdSnapshot, start, end);
         BillingCalculator.Result result = calculator.calculate(start, end, energy,
@@ -212,7 +258,7 @@ public class ChargingOrderService {
         }
         detailMapper.insertBatch(details);
 
-        order.status = payable.signum() == 0 ? "PAID" : "PENDING_PAYMENT";
+        order.status = disconnected ? "REVIEWING" : (payable.signum() == 0 ? "PAID" : "PENDING_PAYMENT");
         order.totalAmount = result.totalAmount();
         order.discountAmount = discount;
         order.payableAmount = payable;
@@ -225,11 +271,7 @@ public class ChargingOrderService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public BillingViews.Order cancel(CurrentActor actor, long orderId, BillingRequests.CancelOrder request) {
-        ChargingOrder order = orderMapper.selectByIdForUpdate(orderId);
-        access.requireRead(actor, order);
-        if (!"CHARGING".equals(order.status)) {
-            throw BusinessException.conflict("STATE_CONFLICT", "只有充电中的订单可以取消");
-        }
+        ChargingOrder order = lockForStop(actor, orderId);
         if (order.energyKwh.signum() != 0) {
             throw BusinessException.conflict("STATE_CONFLICT", "订单已有实际电量，不能取消");
         }

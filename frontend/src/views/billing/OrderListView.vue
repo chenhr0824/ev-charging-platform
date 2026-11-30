@@ -161,15 +161,22 @@ async function loadGuns(id) {
     }
   } catch (e) { ElMessage.error(e.response?.data?.message || e.message) }
 }
-async function openStart(id) {
+async function openStart(id, gunId) {
   startVisible.value = true
   try {
     const [sites, cars] = await Promise.all([pages('/stations'), pages('/me/vehicles')])
     stations.value = sites
     vehicles.value = cars.filter(v => v.status === 'ACTIVE')
     startForm.vehicleId = vehicles.value[0]?.id
-    selectedStation.value = sites.find(s => s.id === id)?.id ?? sites[0]?.id
+    selectedStation.value = id == null ? sites[0]?.id : sites.find(s => String(s.id) === String(id))?.id
+    startForm.gunId = undefined
+    guns.value = []
+    if (id != null && !selectedStation.value) throw new Error('扫码场站不可用')
     if (selectedStation.value) await loadGuns(selectedStation.value)
+    if (gunId != null) {
+      startForm.gunId = guns.value.find(g => String(g.id) === String(gunId))?.id
+      if (!startForm.gunId) ElMessage.warning('扫码充电枪当前不可用')
+    }
   } catch (e) { ElMessage.error(e.response?.data?.message || e.message) }
 }
 const startForm = reactive({ gunId: undefined, vehicleId: undefined })
@@ -233,7 +240,7 @@ async function start() {
 
 onMounted(() => {
   load()
-  if (actor.value?.memberUserId && route.query.station) openStart(route.query.station)
+  if (actor.value?.memberUserId && route.query.station) openStart(route.query.station, route.query.gun)
 })
 </script>
 

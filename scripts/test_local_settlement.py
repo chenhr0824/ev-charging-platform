@@ -10,7 +10,7 @@ from test_local_database import query
 def main():
     if not (state / "schema-v1.ready").is_file():
         raise RuntimeError("请先启动独立演示库")
-    platform = Session("demo_staff_01")
+    platform = Session("demo_staff_04")
     operator = Session("demo_staff_02")
     key = uuid4().hex[:14]
     # October is closed and the unified fixture already has a valid vehicle binding and tariff.
@@ -21,6 +21,9 @@ def main():
         path = "/settlements/" + existing
         check(platform.get(path)["status"]=="CONFIRMED" and int(platform.get(path+"/invoices")["total"])==2
               and int(platform.get(path+"/confirmations")["total"])==2, "复核既有十月验收账期的双签和红蓝票")
+        changes = platform.get(path+"/adjustments")["items"]
+        if not any(r["status"]=="APPLIED" and Decimal(str(r["amountDelta"]))==-2 for r in changes):
+            raise RuntimeError("此库已完成旧版无差异账期。请用新的 EV_LOCAL_HOME 验收有差异账期。")
         print("要从零演练，请在新的空演示目录运行一键启动。")
         return
     start = period + "-12 01:00:00"
@@ -56,15 +59,29 @@ def main():
     platform.post(path+"/reconcile",{})
     lines = platform.get(path+"/lines")["items"]
     check(any(str(row["orderId"])==order for row in lines),"月结明细可回溯至本次历史订单")
+    difference = platform.post(path+"/differences", {"lineId":lines[0]["id"],"differenceType":"PRICE",
+                              "amountDelta":"-2.00","finding":"验收账单价格差异"})
+    diff_path = "/settlement-differences/"+str(difference["id"])
+    proposal = platform.post(diff_path+"/adjustments", {"amountDelta":"-2.00","reason":"核对后减少两元"})
+    platform.post(diff_path, {"status":"RESOLVED","resolution":"双方待签署调减两元"},method="PATCH")
+    check(proposal["status"]=="PROPOSED","登记差异与调整提议")
     submitted = platform.post(path+"/submit", {"expectedVersionNo":header["versionNo"]})
     version = submitted["versionNo"]
     amount = Decimal(str(submitted["payableAmount"]))
-    check(amount==90,"收款 100 元，平台服务费 10 元，应结 90 元")
+    check(amount==88,"收款 100 元，服务费 10 元，调减 2 元，送审金额 88 元")
     decision = {"party":"PLATFORM","decision":"APPROVE","versionNo":version}
+    for wrong_actor, party in ((operator, "PLATFORM"), (platform, "OPERATOR")):
+        try:
+            wrong_actor.post(path+"/confirmations", dict(decision, party=party))
+        except RuntimeError as exc:
+            check(exc.args[1] == 403, "禁止代表另一方签署 " + party)
+        else:
+            raise AssertionError("跨方签署成功")
     check(platform.post(path+"/confirmations",decision)["status"]=="PENDING_CONFIRMATION","平台单签仍待确认")
     decision["party"]="OPERATOR"
     check(operator.post(path+"/confirmations",decision)["status"]=="CONFIRMED","运营商独立签署后完成双签")
-    blue = {"versionNo":version,"invoiceNo":"SET-B-"+key,"title":"验收企业","amount":"90.00"}
+    check(platform.get(path+"/adjustments")["items"][0]["status"]=="APPLIED","双签后调整生效")
+    blue = {"versionNo":version,"invoiceNo":"SET-B-"+key,"title":"验收企业","amount":"88.00"}
     invoice = platform.post(path+"/invoices",blue)
     try:
         platform.post(path+"/invoices",dict(blue, invoiceNo="SET-X-"+key, amount="0.01"))

@@ -1,49 +1,89 @@
 import http from './http.js'
 
-const itemPath = (base, id) => base + '/' + encodeURIComponent(String(id))
-const unwrap = (request) => request.then(({ data }) => data.data)
-const get = (path, params) => unwrap(http.get(path, { params }))
-const post = (path, body) => unwrap(http.post(path, body))
+const stationPath = (id) => '/stations/' + encodeURIComponent(id)
+const pilePath = (id) => '/piles/' + encodeURIComponent(id)
+const changePath = (id) => '/asset-change-requests/' + encodeURIComponent(id)
 
-export const listOperators = (params) => get('/operators', params)
-export const getOperator = (id) => get(itemPath('/operators', id))
-export const createOperator = (body) => post('/operators', body)
-export const updateOperator = (id, body) => unwrap(http.patch(itemPath('/operators', id), body))
+export const getAssetSummary = (params = {}) => http.get('/assets/summary', { params })
+export const getOperators = (params = {}) => http.get('/operators', { params })
+export const createOperator = (body) => http.post('/operators', body)
+export const updateOperator = (id, body) => http.patch('/operators/' + encodeURIComponent(id), body)
 
-export const listStations = (params) => get('/stations', params)
-export const getStation = (id) => get(itemPath('/stations', id))
-export const createStation = (body) => post('/stations', body)
-export const getAssetSummary = (params) => get('/assets/summary', params)
+export const getStations = (params = {}) => http.get('/stations', { params })
+export const getStation = (id) => http.get(stationPath(id))
+export const createStation = (body) => http.post('/stations', body)
+export const getPiles = (stationId, params = {}) => http.get(stationPath(stationId) + '/piles', { params })
+export const getGuns = (stationId, params = {}) => http.get(stationPath(stationId) + '/guns', { params })
+export const createPile = (body) => http.post('/piles', body)
+export const createGun = (body) => http.post('/guns', body)
 
-export const listPiles = (stationId, params) => get(itemPath('/stations', stationId) + '/piles', params)
-export const getPile = (id) => get(itemPath('/piles', id))
-export const createPile = (body) => post('/piles', body)
+export const getPileHistory = (pileId, params = {}) => http.get(pilePath(pileId) + '/status-history', { params })
+export const getGunHistory = (gunId, params = {}) =>
+  http.get('/guns/' + encodeURIComponent(gunId) + '/status-history', { params })
+export const getAcceptances = (pileId, params = {}) => http.get(pilePath(pileId) + '/acceptances', { params })
+export const createAcceptance = (pileId, body) => http.post(pilePath(pileId) + '/acceptances', body)
 
-export const listGuns = (stationId, params) => get(itemPath('/stations', stationId) + '/guns', params)
-export const getGun = (id) => get(itemPath('/guns', id))
-export const createGun = (body) => post('/guns', body)
+export const getChangeRequests = (params = {}) => http.get('/asset-change-requests', { params })
+export const getChangeRequest = (id) => http.get(changePath(id))
+export const createChangeRequest = (body) => http.post('/asset-change-requests', body)
+export const reviewChangeRequest = (id, body) => http.post(changePath(id) + '/review', body)
 
-export function listHistory(targetType, id, params) {
-  if (targetType !== 'PILE' && targetType !== 'GUN') {
-    throw new TypeError('Device history requires a PILE or GUN target')
+export const getOperator = (id) =>
+  http.get('/operators/' + encodeURIComponent(id))
+
+export const getPile = (id) =>
+  http.get('/piles/' + encodeURIComponent(id))
+
+export const getGun = (id) =>
+  http.get('/guns/' + encodeURIComponent(id))
+
+// Compatibility API for Module A management pages.
+const unwrapAssetResponse = (request) =>
+  request.then((response) => response.data.data)
+
+export const listOperators = (params = {}) =>
+  unwrapAssetResponse(getOperators(params))
+
+export const listStations = (params = {}) =>
+  unwrapAssetResponse(getStations(params))
+
+export const listPiles = (stationId, params = {}) =>
+  unwrapAssetResponse(getPiles(stationId, params))
+
+export const listGuns = (stationId, params = {}) =>
+  unwrapAssetResponse(getGuns(stationId, params))
+
+export const listAcceptances = (pileId, params = {}) =>
+  unwrapAssetResponse(getAcceptances(pileId, params))
+
+export const listChangeRequests = (params = {}) =>
+  unwrapAssetResponse(getChangeRequests(params))
+
+export function listHistory(targetType, id, params = {}) {
+  if (targetType === 'PILE') {
+    return unwrapAssetResponse(getPileHistory(id, params))
   }
-  return get(itemPath(targetType === 'GUN' ? '/guns' : '/piles', id) + '/status-history', params)
+  if (targetType === 'GUN') {
+    return unwrapAssetResponse(getGunHistory(id, params))
+  }
+  throw new TypeError('Device history requires a PILE or GUN target')
 }
 
-export const listAcceptances = (pileId, params) => get(itemPath('/piles', pileId) + '/acceptances', params)
-export const createAcceptance = (pileId, body) => post(itemPath('/piles', pileId) + '/acceptances', body)
-
-export const listChangeRequests = (params) => get('/asset-change-requests', params)
-export const getChangeRequest = (id) => get(itemPath('/asset-change-requests', id))
-export const createChangeRequest = (body) => post('/asset-change-requests', body)
-export const reviewChangeRequest = (id, body) => post(itemPath('/asset-change-requests', id) + '/review', body)
-
-// Use a selected parent or server-side filters before collecting pages for a local-only filter.
 export async function readAll(loader, params = {}) {
   const rows = new Map()
+
   for (let page = 1; ; page += 1) {
     const result = await loader({ ...params, page, pageSize: 100 })
-    for (const item of result.items) rows.set(String(item.id), item)
-    if (!result.items.length || page * 100 >= Number(result.total)) return [...rows.values()]
+
+    for (const item of result.items) {
+      rows.set(String(item.id), item)
+    }
+
+    if (
+      !result.items.length ||
+      page * 100 >= Number(result.total)
+    ) {
+      return [...rows.values()]
+    }
   }
 }

@@ -9,7 +9,7 @@ import 'element-plus/es/components/table/style/css'
 import 'element-plus/es/components/table-column/style/css'
 import 'element-plus/es/components/tag/style/css'
 import {
-  acknowledgeAlarm, createWorkOrder, fetchAlarm, fetchAlarmEvents, fetchAlarms
+  acknowledgeAlarm, createWorkOrder, fetchAlarm, fetchAlarmEvents, fetchAlarms, fetchAssignees
 } from '../../api/monitoring.js'
 import { actor } from '../../session.js'
 import { shortDateTime } from '../../utils/format.js'
@@ -28,7 +28,9 @@ const events = ref([])
 const eventsTotal = ref(0)
 const eventPage = ref(1)
 const detailVisible = ref(false)
-const assignee = ref('41')
+const assignee = ref('')
+const assignees = ref([])
+const assigneesLoading = ref(false)
 
 // 与共享字典一致：筛选项、表格、详情使用同一套中文名称
 const STATUS_LABEL = {
@@ -59,7 +61,7 @@ async function load() {
       pageSize: pageSize.value
     })
     rows.value = data.data.items
-    total.value = data.data.total
+    total.value = Number(data.data.total)
     message.value = ''
   } catch (error) {
     tip(error.response?.data?.message || '查询失败', 'error')
@@ -94,6 +96,10 @@ async function doAcknowledge(row) {
 }
 
 async function doAssign(row) {
+  if (!assignee.value) {
+    tip('请选择受派人', 'warning')
+    return
+  }
   try {
     await createWorkOrder(row.id, Number(assignee.value))
     tip('派单成功，告警进入 PROCESSING')
@@ -103,13 +109,29 @@ async function doAssign(row) {
   }
 }
 
+async function loadAssignees() {
+  assigneesLoading.value = true
+  try {
+    const { data } = await fetchAssignees()
+    assignees.value = data.data
+  } catch (error) {
+    assignees.value = []
+    tip(error.response?.data?.message || '受派人列表加载失败', 'warning')
+  } finally {
+    assigneesLoading.value = false
+  }
+}
+
 function reset() {
   filters.value = { pileId: '', status: '', alarmLevel: '' }
   page.value = 1
   load()
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  if (canManage.value) loadAssignees()
+})
 </script>
 
 <template>
@@ -132,8 +154,14 @@ onMounted(load)
     </ElSelect>
     <ElButton type="primary" :loading="loading" @click="page = 1; load()">查询</ElButton>
     <ElButton @click="reset">重置</ElButton>
-    <span class="label">派单人：</span>
-    <ElInput v-model="assignee" placeholder="受派人账号" style="width: 120px" />
+    <template v-if="canManage">
+      <span class="label">受派人</span>
+      <ElSelect v-model="assignee" placeholder="选择运维账号" :loading="assigneesLoading" style="width: 190px">
+        <ElOption v-for="item in assignees" :key="item.id" :value="String(item.id)"
+          :label="`${item.username}（${item.roles}）`" />
+      </ElSelect>
+      <span v-if="!assigneesLoading && !assignees.length" class="hint">暂无可派单的运维账号</span>
+    </template>
   </section>
 
   <p v-if="loading" class="loading-tip" role="status">查询中…</p>
@@ -161,12 +189,14 @@ onMounted(load)
       <template #default="{ row }">{{ shortDateTime(row.responseDeadline) }}</template>
     </ElTableColumn>
     <ElTableColumn label="操作" min-width="170">
+      <template #default="{ row }">
         <template v-if="canManage">
           <ElButton v-if="row.status === 'OPEN'" size="small" @click.stop="doAcknowledge(row)">确认</ElButton>
           <ElButton v-if="['OPEN', 'ACKNOWLEDGED'].includes(row.status)" size="small" type="primary"
                     @click.stop="doAssign(row)">派单</ElButton>
         </template>
         <span v-else class="readonly">—</span>
+      </template>
     </ElTableColumn>
   </ElTable>
 
@@ -204,6 +234,7 @@ onMounted(load)
 .toolbar { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-bottom: 1rem; }
 .readonly { color: #b0c0bc; }
 .label { color: #5a7a75; font-size: .9rem; }
+.hint { color: #8aa39e; font-size: .82rem; }
 .loading-tip { color: #5a7a75; }
 .tip.info { color: #1a8f6f; }
 .tip.error { color: #b4543a; }

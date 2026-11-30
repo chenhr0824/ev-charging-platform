@@ -34,6 +34,14 @@ public class AssetBillingBridge implements AssetPort {
         }
     }
 
+    public void lockForStop(long gunId) {
+        try {
+            assets.lockGunForStop(gunId);
+        } catch (AssetException failure) {
+            throw businessFailure(failure);
+        }
+    }
+
     public void refreshAvailability(long gunId, String sourceModule, String sourceEventId, CurrentActor actor) {
         try {
             String source = sourceModule == null ? null : sourceModule.toUpperCase(Locale.ROOT);

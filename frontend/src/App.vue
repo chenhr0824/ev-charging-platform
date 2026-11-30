@@ -36,7 +36,7 @@ const accountName = computed(() => {
 })
 const accountSub = computed(() => {
   if (!actor.value) return '会话未建立'
-  return actorRoles.value.map((role) => role.code).join(' · ') || 'NO ROLE'
+  return actorRoles.value.map((role) => role.label).join(' · ') || '暂无角色'
 })
 const permissionSummary = computed(() => {
   const labels = permissions.value.map(permissionLabel)

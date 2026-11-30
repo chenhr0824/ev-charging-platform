@@ -55,6 +55,17 @@ public class ChargingOrderController {
         return new ApiResponse<>("OK", "成功", orderService.get(actor, orderId));
     }
 
+    @PostMapping("/api/orders/{orderId}/meter")
+    public ApiResponse<BillingViews.Order> meter(@BillingActor CurrentActor actor, @PathVariable long orderId,
+                                                  @Valid @RequestBody BillingRequests.MeterReading reading) {
+        return new ApiResponse<>("OK", "电量已记录", orderService.recordMeter(actor, orderId, reading));
+    }
+
+    @PostMapping("/api/orders/{orderId}/disconnect")
+    public ApiResponse<BillingViews.Order> disconnect(@BillingActor CurrentActor actor, @PathVariable long orderId) {
+        return new ApiResponse<>("OK", "断连订单已送人工复核", orderService.disconnect(actor, orderId));
+    }
+
     @PostMapping("/api/orders/{orderId}/stop")
     public ApiResponse<BillingViews.Order> stop(@BillingActor CurrentActor actor,
                                                  @PathVariable long orderId,

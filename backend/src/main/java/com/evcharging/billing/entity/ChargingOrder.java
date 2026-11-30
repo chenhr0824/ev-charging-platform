@@ -17,6 +17,7 @@ public class ChargingOrder {
     public BigDecimal quotaReservedAmount;
     public LocalDateTime startTime;
     public LocalDateTime endTime;
+    public LocalDateTime lastMeterAt;
     public BigDecimal energyKwh;
     public BigDecimal startSoc;
     public BigDecimal endSoc;
