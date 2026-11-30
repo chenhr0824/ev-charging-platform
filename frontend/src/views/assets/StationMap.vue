@@ -1,9 +1,11 @@
 <script setup>
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { actor } from '../../session'
-import http from '../../api/http'
+import { listStations, readAll } from '../../api/assets.js'
 import { loadAmap } from '../../api/amap'
 
+const route = useRoute()
 const stations = ref([])
 const selected = ref(null)
 const container = ref(null)
@@ -37,15 +39,19 @@ function select(s) {
   selected.value = s
   if (map && points.value.includes(s)) map.panTo([Number(s.longitude), Number(s.latitude)])
 }
+function selectedByRoute() {
+  return stations.value.find(s => String(s.id) === String(route.query.stationId ?? ''))
+}
+watch(() => route.query.stationId, () => {
+  const station = selectedByRoute()
+  if (station) select(station)
+})
 onMounted(async () => {
   try {
-    for (let page = 1; ; page++) {
-      const { data: { data } } = await http.get('/stations', { params: { page, pageSize: 100 } })
-      if (disposed) return
-      stations.value.push(...data.items)
-      if (!data.items.length || stations.value.length >= Number(data.total)) break
-    }
-    selected.value = points.value[0] ?? stations.value[0]
+    const result = await readAll(listStations)
+    if (disposed) return
+    stations.value = result
+    selected.value = selectedByRoute() ?? points.value[0] ?? stations.value[0]
     loading.value = false
     if (!points.value.length) return
     const AMap = await loadAmap()
@@ -57,6 +63,7 @@ onMounted(async () => {
       map.add(marker)
     }
     map.setFitView()
+    if (selectedByRoute()) select(selected.value)
     online.value = true
   } catch (e) {
     message.value = e.response?.data?.message || e.message
@@ -83,7 +90,7 @@ onBeforeUnmount(() => { disposed = true; map?.destroy() })
     </div>
     <aside>
       <label>选择场站
-        <select :value="selected?.id" @change="select(stations.find(s => String(s.id) === $event.target.value))">
+        <select aria-label="选择场站" :value="selected?.id" @change="select(stations.find(s => String(s.id) === $event.target.value))">
           <option v-for="s in stations" :key="s.id" :value="s.id">{{ s.stationName }}</option>
         </select>
       </label>
@@ -91,6 +98,7 @@ onBeforeUnmount(() => { disposed = true; map?.destroy() })
         <h2>{{ selected.stationName }}</h2><p>{{ selected.address }}</p>
         <p>营业时间　{{ selected.businessHours }}</p><p>停车费　{{ selected.parkingFeeStandard }}</p>
         <p>{{ selected.longitude }}° E，{{ selected.latitude }}° N</p>
+        <p><RouterLink :to="{name:'assets-stations', query:{stationId:selected.id}}">查看场站档案</RouterLink></p>
         <p v-if="actor?.memberUserId"><RouterLink :to="{name:'orders', query:{station:selected.id}}">选择本站充电枪</RouterLink></p>
         <a v-if="externalUrl" :href="externalUrl" target="_blank" rel="noopener noreferrer">在高德地图查看此站 ↗</a>
       </template>
