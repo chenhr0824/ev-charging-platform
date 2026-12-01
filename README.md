@@ -173,6 +173,8 @@ On the first start of a fresh demo database, `scripts/start_local.py` loads the 
 
 5. **提交前自测。** 根目录执行 `mvn -f backend/pom.xml test`。骨架集成测试通过测试专用 H2 验证 Spring Security、接口和 MyBatis XML 映射；真实 MySQL 的版本、事务及 SQL 兼容性仍以第 4 步和各模块的 MySQL 测试为准。在 `frontend/` 执行 `npm run build` 验证生产构建。
 
+**手动 Maven 启动前的旧演示库检查。** 使用 [Windows 演示授权修复说明](docs/membership/windows-demo-rbac.md) 先审核实际库的账号授权。旧库出现 PLATFORM_3、PLATFORM_4 时，按说明备份并执行一次性修复，然后再启动后端。
+
 **验收登录（仅演示库）。** 导入统一数据后，按 [D 模块自测记录](docs/membership/业务自测记录.md) 导入 `database/seed/membership_rbac.sql`，并在后端启动前执行 `set "SPRING_PROFILES_ACTIVE=demo"`。打开前端 `/login`，用演示账号检查登录、刷新恢复和退出。
 
 首页、静态资源、联调检查及登录所需的接口允许匿名访问，登录请求仍需 CSRF。业务接口由 Spring Security 保护，各模块通过 `IdentityFacade` 校验业务权限和数据范围。各模块将自己的路由写为 `frontend/src/router/modules/<模块>.js`，默认导出 Vue Router 路由数组，公共路由入口会自动加载。
