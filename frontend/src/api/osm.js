@@ -42,7 +42,7 @@ export function stationOverview(stations, width, height, camera = null) {
   for (let y = Math.max(0, Math.floor(top / size)); y < Math.min(count, Math.ceil((top + height) / size)); y++) {
     for (let x = Math.floor(left / size); x < Math.ceil((left + width) / size); x++) {
       const column = ((x % count) + count) % count
-      tiles.push({ key: [zoom,x,y].join("/"), url: `https://tile.openstreetmap.org/${zoom}/${column}/${y}.png`,
+      tiles.push({ key: [zoom,x,y].join("/"), url: `https://tile.openstreetmap.de/${zoom}/${column}/${y}.png`,
         left: x * size - left, top: y * size - top, size })
     }
   }
