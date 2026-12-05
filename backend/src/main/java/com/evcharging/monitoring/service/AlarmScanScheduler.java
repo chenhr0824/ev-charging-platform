@@ -1,5 +1,6 @@
 package com.evcharging.monitoring.service;
 
+import com.evcharging.assets.service.facade.AssetFacade;
 import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PileHeartbeat;
 import com.evcharging.monitoring.entity.AlarmRule;
@@ -7,7 +8,6 @@ import com.evcharging.monitoring.entity.DeviceAlarm;
 import com.evcharging.monitoring.mapper.AlarmRuleMapper;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
 import com.evcharging.monitoring.mapper.PileHeartbeatMapper;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -15,34 +15,42 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * 定时扫描：离线判定、超时升级、观察期恢复。
  *
  * 离线基准按规范 5 节：monitoringStartedAt 为空的筹备设备不扫描；
  * 否则取 lastHeartbeatAt 与 monitoringStartedAt 中较晚者为基准。
- * 阈值固定 120 秒且只取 alarmCode=PILE_OFFLINE 的规则，其他规则不参与离线判断。
+ * 只使用已启用的 PILE_OFFLINE 规则所配置的正数阈值。
  */
 @Component
 public class AlarmScanScheduler {
     private static final Logger log = LoggerFactory.getLogger(AlarmScanScheduler.class);
-    private static final int OFFLINE_THRESHOLD_SECONDS = 120;
-
     private final DeviceAlarmMapper alarmMapper;
     private final AlarmRuleMapper ruleMapper;
     private final PileHeartbeatMapper pileMapper;
     private final AlarmService alarmService;
+    private final AssetFacade assetFacade;
+    private final TransactionTemplate offlineTransaction;
 
     public AlarmScanScheduler(DeviceAlarmMapper alarmMapper,
                               AlarmRuleMapper ruleMapper,
                               PileHeartbeatMapper pileMapper,
-                              AlarmService alarmService) {
+                              AlarmService alarmService,
+                              AssetFacade assetFacade,
+                              PlatformTransactionManager transactionManager) {
         this.alarmMapper = alarmMapper;
         this.ruleMapper = ruleMapper;
         this.pileMapper = pileMapper;
         this.alarmService = alarmService;
+        this.assetFacade = assetFacade;
+        this.offlineTransaction = new TransactionTemplate(transactionManager);
+        this.offlineTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
     @Scheduled(fixedDelayString = "${monitoring.scan.overdue-interval-ms:30000}")
@@ -66,53 +74,60 @@ public class AlarmScanScheduler {
     }
 
     @Scheduled(initialDelayString = "${monitoring.scan.offline-start-delay-ms:0}", fixedDelayString = "${monitoring.scan.offline-interval-ms:30000}")
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public int scanOffline() {
-        AlarmRule rule = ruleMapper.findOfflineRule();
-        if (rule == null) {
+        Integer threshold = offlineThreshold(ruleMapper.findOfflineRule());
+        if (threshold == null) {
             return 0;
         }
-        int threshold = rule.getOfflineThresholdSeconds() == null
-                ? OFFLINE_THRESHOLD_SECONDS : rule.getOfflineThresholdSeconds();
-        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
+        Instant checkedAt = Instant.now();
+        LocalDateTime now = TimeSupport.toDatabase(checkedAt);
         int created = 0;
 
         for (PileHeartbeat candidate : pileMapper.findMonitorable()) {
-            // 锁设备后重读，避免刚写入的新心跳被判成离线
-            PileHeartbeat pile = pileMapper.findForUpdate(candidate.getPileId());
-            if (pile == null) {
+            if (timedOutBaseline(candidate, now, threshold) == null) {
                 continue;
             }
-            LocalDateTime baseline = later(pile.getLastHeartbeatAt(), pile.getMonitoringStartedAt());
-            if (baseline == null) {
-                continue;
+            // 每桩提交后再处理下一台，释放当前运营商锁以兼容跨运营商迁移。
+            if (Boolean.TRUE.equals(offlineTransaction.execute(
+                    status -> scanTimedOutPile(candidate.getPileId(), checkedAt, now)))) {
+                created++;
             }
-            if (Duration.between(baseline, now).getSeconds() <= threshold) {
-                continue;
-            }
-            if (alarmMapper.findActiveByKey(pile.getPileId(), null, rule.getAlarmCode()) != null) {
-                continue;
-            }
-            DeviceAlarm alarm = new DeviceAlarm();
-            alarm.setAlarmCode(rule.getAlarmCode());
-            alarm.setRuleId(rule.getId());
-            alarm.setStationIdSnapshot(pile.getStationId());
-            alarm.setPileId(pile.getPileId());
-            alarm.setAlarmLevel(rule.getAlarmLevel());
-            alarm.setOccurredAt(baseline.plusSeconds(threshold));
-            alarm.setResponseDeadline(alarm.getOccurredAt().plusMinutes(rule.getResponseMinutes()));
-            alarm.setRecoveryCheckMinutes(rule.getRecoveryCheckMinutes());
-            alarm.setStatus("OPEN");
-            alarm.setEscalationLevel(0);
-            alarmMapper.insert(alarm);
-            alarmService.writeEvent(alarm.getId(), "CREATED", null,
-                    "桩 " + pile.getPileId() + " 超过 " + threshold + " 秒未上报心跳");
-            created++;
         }
         if (created > 0) {
             log.info("离线扫描生成 {} 条告警", created);
         }
         return created;
+    }
+
+    private boolean scanTimedOutPile(long pileId, Instant checkedAt, LocalDateTime now) {
+        // 与 B 开停充使用同一设备锁顺序。持锁后复查规则、心跳及档案变更。
+        assetFacade.lockDeviceContext(pileId, null);
+        PileHeartbeat pile = pileMapper.findForUpdate(pileId);
+        AlarmRule rule = ruleMapper.findOfflineRule();
+        Integer threshold = offlineThreshold(rule);
+        LocalDateTime baseline = threshold == null ? null : timedOutBaseline(pile, now, threshold);
+        if (baseline == null) {
+            return false;
+        }
+        if (alarmMapper.findActiveByKey(pileId, null, rule.getAlarmCode()) != null) {
+            return false;
+        }
+        DeviceAlarm alarm = new DeviceAlarm();
+        alarm.setAlarmCode(rule.getAlarmCode());
+        alarm.setRuleId(rule.getId());
+        alarm.setStationIdSnapshot(pile.getStationId());
+        alarm.setPileId(pileId);
+        alarm.setAlarmLevel(rule.getAlarmLevel());
+        alarm.setOccurredAt(baseline.plusSeconds(threshold));
+        alarm.setResponseDeadline(alarm.getOccurredAt().plusMinutes(rule.getResponseMinutes()));
+        alarm.setRecoveryCheckMinutes(rule.getRecoveryCheckMinutes());
+        alarm.setStatus("OPEN");
+        alarm.setEscalationLevel(0);
+        alarmMapper.insert(alarm);
+        alarmService.writeEvent(alarm.getId(), "CREATED", null,
+                "桩 " + pileId + " 超过 " + threshold + " 秒未上报心跳");
+        assetFacade.coordinatePileTimeout(pileId, checkedAt, "C-OFFLINE-" + alarm.getId());
+        return true;
     }
 
     @Scheduled(fixedDelayString = "${monitoring.scan.recovery-interval-ms:60000}")
@@ -133,13 +148,19 @@ public class AlarmScanScheduler {
         return recovered;
     }
 
-    private LocalDateTime later(LocalDateTime a, LocalDateTime b) {
-        if (a == null) {
-            return b;
+    private LocalDateTime timedOutBaseline(PileHeartbeat pile, LocalDateTime now, int threshold) {
+        if (pile == null || !Boolean.TRUE.equals(pile.getEnabled()) || pile.getRetiredAt() != null
+                || pile.getMonitoringStartedAt() == null) {
+            return null;
         }
-        if (b == null) {
-            return a;
-        }
-        return a.isAfter(b) ? a : b;
+        LocalDateTime started = pile.getMonitoringStartedAt();
+        LocalDateTime heartbeat = pile.getLastHeartbeatAt();
+        LocalDateTime baseline = heartbeat != null && heartbeat.isAfter(started) ? heartbeat : started;
+        return baseline.plusSeconds(threshold).isBefore(now) ? baseline : null;
+    }
+
+    private Integer offlineThreshold(AlarmRule rule) {
+        Integer threshold = rule == null ? null : rule.getOfflineThresholdSeconds();
+        return threshold != null && threshold > 0 ? threshold : null;
     }
 }

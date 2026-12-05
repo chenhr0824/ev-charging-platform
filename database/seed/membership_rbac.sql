@@ -55,7 +55,11 @@ ON DUPLICATE KEY UPDATE created_at = sys_role_permission.created_at;
 DELETE existing FROM sys_user_role existing
 JOIN sys_account target_account ON target_account.id = existing.account_id
 JOIN sys_role test_role ON test_role.id = existing.role_id
-WHERE target_account.username IN ('demo_staff_01', 'demo_staff_02', 'demo_staff_03', 'demo_staff_04')
+WHERE target_account.account_type = 'STAFF'
+  AND (target_account.id, target_account.username) IN (
+      (41, 'demo_staff_01'), (42, 'demo_staff_02'),
+      (43, 'demo_staff_03'), (44, 'demo_staff_04')
+  )
   AND test_role.role_code IN ('PLATFORM_1', 'PLATFORM_2', 'PLATFORM_3', 'PLATFORM_4');
 
 INSERT INTO sys_user_role (account_id, role_id)

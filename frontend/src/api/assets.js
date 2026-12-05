@@ -27,3 +27,63 @@ export const getChangeRequests = (params = {}) => http.get('/asset-change-reques
 export const getChangeRequest = (id) => http.get(changePath(id))
 export const createChangeRequest = (body) => http.post('/asset-change-requests', body)
 export const reviewChangeRequest = (id, body) => http.post(changePath(id) + '/review', body)
+
+export const getOperator = (id) =>
+  http.get('/operators/' + encodeURIComponent(id))
+
+export const getPile = (id) =>
+  http.get('/piles/' + encodeURIComponent(id))
+
+export const getGun = (id) =>
+  http.get('/guns/' + encodeURIComponent(id))
+
+// Compatibility API for Module A management pages.
+export const unwrapAssetResponse = (request) =>
+  request.then((response) => response.data.data)
+
+export const listOperators = (params = {}) =>
+  unwrapAssetResponse(getOperators(params))
+
+export const listStations = (params = {}) =>
+  unwrapAssetResponse(getStations(params))
+
+export const listPiles = (stationId, params = {}) =>
+  unwrapAssetResponse(getPiles(stationId, params))
+
+export const listGuns = (stationId, params = {}) =>
+  unwrapAssetResponse(getGuns(stationId, params))
+
+export const listAcceptances = (pileId, params = {}) =>
+  unwrapAssetResponse(getAcceptances(pileId, params))
+
+export const listChangeRequests = (params = {}) =>
+  unwrapAssetResponse(getChangeRequests(params))
+
+export function listHistory(targetType, id, params = {}) {
+  if (targetType === 'PILE') {
+    return unwrapAssetResponse(getPileHistory(id, params))
+  }
+  if (targetType === 'GUN') {
+    return unwrapAssetResponse(getGunHistory(id, params))
+  }
+  throw new TypeError('Device history requires a PILE or GUN target')
+}
+
+export async function readAll(loader, params = {}) {
+  const rows = new Map()
+
+  for (let page = 1; ; page += 1) {
+    const result = await loader({ ...params, page, pageSize: 100 })
+
+    for (const item of result.items) {
+      rows.set(String(item.id), item)
+    }
+
+    if (
+      !result.items.length ||
+      page * 100 >= Number(result.total)
+    ) {
+      return [...rows.values()]
+    }
+  }
+}

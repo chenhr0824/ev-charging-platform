@@ -26,29 +26,37 @@
 
 命令加入调用方既有的同库 Spring 事务。设备状态、版本、历史与事件回执一同提交。桩汇总使用 `FAULT > OFFLINE > OCCUPIED > IDLE`，停用和退役单独校验接单资格，桩枪运行状态按心跳、故障和有效占用计算。单枪实际故障可以参与桩汇总，健康兄弟枪仍保持独立接单能力。历史中的 `occurred_at` 记录 A 实际应用状态的时间。回执的 `event_occurred_at` 记录显式传入的来源时间，来源时间缺失时为 NULL，`created_at` 记录入库时间。只有显式来源时间参与同来源、同设备的迟到判断。状态变化才追加历史。事件 ID 由调用方生成，重试沿用同一拼写和参数。派生的多设备历史使用稳定关联键，回执以来源模块、原始事件 ID 和目标设备去重。
 
-## B 模块接入
+## Transaction and lock contract
 
-A 提供 `AssetBillingBridge`，方法参数与 B 的 `AssetPort` 一致，使用服务端 `CurrentActor` 并返回 `AssetPort.GunContext`。B 可在现有适配器内委派到桥接服务。B 当前的 `LocalAssetAdapter` 仍是已有适配器，切换需由 B 完成。开充在做完 D 的开充资格检查后调用占枪，再写订单及场站、运营商快照。占枪或建单任一步失败应回滚整笔事务。停止和取消先从只读订单定位桩枪，按运营商、场站、桩、枪顺序取得 A 设备上下文锁，再锁定并重新核验订单。订单退出 `CHARGING` 后在原事务调用 `refreshAvailability`。当前 B 停止/取消先锁订单，改为正式适配前需要调整锁顺序。订单级业务幂等仍由 B 管理。
+The public state commands on `AssetFacade` use Spring `Propagation.MANDATORY` and join the caller's existing transaction and data source. Set `READ_COMMITTED` at the outer write entry point. Device updates, status history, and event receipts commit or roll back together with the caller's business write.
 
-## C 模块接入
+`claimGun`, `lockDeviceContext`, the refresh methods, and `coordinatePileTimeout` locate parents with ordinary reads, then acquire row locks in this order: operator, station, pile, guns in ascending ID order. The operator and station use shared locks. The pile and its guns use write locks. The gun locking read uses `idx_gun_pile_id` so MySQL takes locks in ID order even when gun numbers differ from their ID order. A verifies the locked relationships before proceeding. `recordHeartbeat` takes the pile lock and, when recovery requires reconciliation, takes the pile's gun locks. This path works with C's existing pile-first heartbeat caller.
 
-C 维护 30 秒扫描及 `PILE_OFFLINE` 告警。A 的 Java 状态协调与 `v_available_charging_gun` 均读取 C `alarm_rule` 中 `alarm_code='PILE_OFFLINE'`、`enabled=1` 且 `offline_threshold_seconds>0` 的规则，样例值为 120 秒。规则缺失、停用或阈值无效时，可用性原因返回 `OFFLINE_RULE_UNAVAILABLE`，占枪返回 `GUN_UNAVAILABLE`。状态协调保留当前状态和历史，有效心跳时间仍可保存。恢复规则后用新的协调事件进行重算。离线候选以监控起始时间与最近心跳较晚值作为基准。C 保持先取 A 设备锁、再变更告警、最后调用协调方法的顺序。扫描使用服务端 UTC 时间，并在创建离线告警的同一事务调用 `coordinatePileTimeout`。故障发生或恢复时按范围调用 `refreshAvailability` 或 `refreshPile`，传稳定的事件 ID 和事件时间。C 应先过滤已经迟到的告警输入，再写其业务事实。A 重算读取 C 的活动告警和 B 的当前订单。Java 和可用枪视图都按告警生成时保存的 `device_alarm.alarm_level` 判定，`MAJOR` 和 `CRITICAL` 阻断，普通 `WARNING` 和 `INFO` 不阻断。`PILE_OFFLINE` 在各级均按离线处理。桩级告警作用于所有枪，枪级告警只阻断对应枪。C 的告警观察期恢复扫描和离线扫描仍需由 C 补上协调调用。现有心跳、采集及部分工单路径已能继续调用 A 的原签名。
+The shared interface spec currently lists member, fleet, pile, gun, and the downstream business locks. It does not specify where to acquire operator and station locks. The following order is a proposal for team review: member → fleet → operator → station → pile → gun → order → wallet → coupon → payment → refund → settlement → original invoice. Use ascending IDs within a resource type and acquire the locks for a device before its order or alarm mutations. The team still needs to agree on the full order and validate it across modules.
 
-## 安装与验证
+## Billing integration
 
-在仓库根目录用 MySQL 8.4 客户端完成以下步骤。已有库从尚未安装的 A 迁移开始。
+`AssetBillingBridge` implements `AssetPort` in this checkout and keeps the existing `claimGun` and `refreshAvailability` signatures. B can inject the concrete `AssetBillingBridge` to call the A extension `lockDeviceContext(long pileId, Long gunId)`. The extension returns A's `DeviceContext` and preserves A's device relationship errors. Pass `null` for `gunId` to lock a pile and its guns without validating a particular gun.
 
-```sql
-SOURCE database/init.sql;
-SOURCE database/migrations/20261119_assets_event_receipt.sql;
-SOURCE database/migrations/20261120_assets_support.sql;
-SOURCE database/migrations/20261120_assets_untimed_receipts.sql;
-SOURCE database/objects/assets.sql;
-```
+For order start, perform D's member and fleet checks before calling `claimGun`. Create the order and write its station and operator snapshots in that same transaction. A failed order write rolls back the claim, its history, and its receipt.
 
-新迁移保留既有八张业务表的主键、外键类型及状态编码，升级 A 事件回执，新增审核后快照支持表和目录索引。已安装上一轮补丁的数据库须执行 `20261120_assets_untimed_receipts.sql` 并重装 `database/objects/assets.sql`。回执迁移可重复执行，按指纹清除上一轮为无业务时间事件写入的替代时间，保留真实来源时间和入库时间。SQL 对象包含 `v_station_facility_status`、`v_available_charging_gun`、`v_asset_status_history`、`v_pile_warranty_due`、`sp_register_charging_gun` 及桩枪输入约束触发器。历史视图显示当前归属，迁移审核快照保留当时归属。存储过程由调用方控制提交与回滚；设备注册使用应用服务或存储过程之一。触发器只检查约束。
+For order stop or cancellation, first read the order to locate the pile and gun. Call `AssetBillingBridge.lockDeviceContext(pileId, gunId)` before taking the order write lock. Re-read the locked order and verify that its relationship and status still match. Update the order and then call `refreshAvailability` in the same transaction. B owns the order row and its idempotency. The baseline stop and cancel methods still take the order lock first. B owns changing those calls and verifying start, stop, and cancellation rollbacks end to end.
 
-在 JDK 17 下运行 A 专用验收脚本。脚本初始化新的 loopback MySQL，装入统一样例和原有 D 演示授权，运行 A 的所有测试类，保存结果并关闭实例。
+## Monitoring integration
+
+C owns heartbeat collection, the 30-second scan, alarms, the recovery observation period, and work orders. A owns device state, aggregation, and state history. For alarm and recovery flows, acquire A's device context before taking alarm or work-order locks, write the C facts, then call `refreshAvailability` for one gun or `refreshPile` for the pile. Use a stable event ID and source timestamp for event replay. C should filter out-of-order alarm inputs before writing its facts.
+
+For timeout scans, use server UTC time and the later of the monitoring start time and the latest heartbeat. Call `coordinatePileTimeout` in the same transaction that records the `PILE_OFFLINE` alarm. Call `recordHeartbeat` with the valid server receipt time on heartbeat reception. A rechecks communication and active alarms before making a device available again.
+
+A's Java logic and `v_available_charging_gun` use the enabled `PILE_OFFLINE` rule from `alarm_rule` with a positive `offline_threshold_seconds`. The seeded value is 120 seconds. A reports `OFFLINE_RULE_UNAVAILABLE` and rejects new starts when no valid rule exists. A retains status and history and can still record valid heartbeat times. Submit a new coordination event after the rule is restored. Active `MAJOR` and `CRITICAL` alarms block their scope, ordinary `WARNING` and `INFO` alarms allow charging, and `PILE_OFFLINE` is handled as an offline alarm at every severity. Pile-scoped alarms apply to all its guns and gun-scoped alarms apply to the target gun.
+
+C already delegates the heartbeat write and some alarm and work-order refresh paths. C owns finishing the offline and recovery scanner calls, removing its independent threshold fallback, and checking that existing work-order paths take device locks before alarm and work-order locks. D continues to provide identity and authorization.
+
+## Installation and verification
+
+Use the fresh installation or upgrade workflow in the [README](../../README.md). Fresh initialization already sources the three A migrations. Each standalone migration and `database/objects/assets.sql` uses the selected database. The history view uses current ownership and migration approval snapshots retain the previous ownership.
+
+Run the A test suite with JDK 17 and MySQL 8.4. The runner initializes an isolated loopback server, loads the demo fixtures and RBAC seed, runs all six A suites, writes `tests.log` and `results.txt`, and shuts down the server.
 
 ```powershell
 python backend/src/test/python/run_assets_mysql.py --mysql-bin "<MySQL 8.4 bin>" --maven "<mvn.cmd>"

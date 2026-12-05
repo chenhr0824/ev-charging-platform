@@ -4,12 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.AlarmScanScheduler;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.UUID;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -79,6 +78,106 @@ class AlarmScanSchedulerTest {
         int second = scheduler.scanOffline();
         assertThat(second).isZero();
     }
+
+    @Test
+    void offlineScanRecordsStateAndHistoryForEachNewAlarm() {
+        TimeoutDevice device = staleDevice();
+        scheduler.scanOffline();
+        DeviceAlarm first = alarmMapper.findActiveByKey(device.pileId(), null, "PILE_OFFLINE");
+        assertThat(first).isNotNull();
+        assertOffline(device, 1);
+        scheduler.scanOffline();
+        assertThat(alarmMapper.findActiveByKey(device.pileId(), null, "PILE_OFFLINE").getId())
+                .isEqualTo(first.getId());
+        assertOffline(device, 1);
+
+        jdbc.update("""
+                UPDATE device_alarm SET status='CLOSED', acknowledged_at=occurred_at,
+                  recovered_at=TIMESTAMPADD(SECOND,1,occurred_at), closed_at=TIMESTAMPADD(SECOND,1,occurred_at)
+                WHERE id=?
+                """, first.getId());
+        jdbc.update("UPDATE charging_pile SET status='IDLE' WHERE id=?", device.pileId());
+        jdbc.update("UPDATE charging_gun SET status='IDLE' WHERE id=?", device.gunId());
+        scheduler.scanOffline();
+        DeviceAlarm second = alarmMapper.findActiveByKey(device.pileId(), null, "PILE_OFFLINE");
+        assertThat(second).isNotNull();
+        assertThat(second.getId()).isNotEqualTo(first.getId());
+        assertOffline(device, 2);
+    }
+
+    @Test
+    void offlineScanKeepsExistingActiveAlarmWithoutDuplicateEvents() {
+        TimeoutDevice device = staleDevice();
+        LocalDateTime occurredAt = TimeSupport.toDatabase(Instant.now()).minusMinutes(1);
+        jdbc.update("""
+                INSERT INTO device_alarm (
+                    alarm_code,rule_id,station_id_snapshot,pile_id,alarm_level,occurred_at,
+                    response_deadline,recovery_check_minutes,status
+                )
+                SELECT alarm_code,id,1,?,alarm_level,?,TIMESTAMPADD(MINUTE,response_minutes,?),
+                    recovery_check_minutes,'OPEN'
+                FROM alarm_rule WHERE alarm_code='PILE_OFFLINE'
+                """, device.pileId(), occurredAt, occurredAt);
+        Long existingAlarmId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+
+        scheduler.scanOffline();
+        scheduler.scanOffline();
+        assertThat(alarmMapper.findActiveByKey(device.pileId(), null, "PILE_OFFLINE").getId())
+                .isEqualTo(existingAlarmId);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM device_alarm WHERE pile_id=?", Long.class,
+                device.pileId())).isEqualTo(1L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM alarm_event WHERE alarm_id=?", Long.class,
+                existingAlarmId)).isZero();
+    }
+
+    @Test
+    void offlineScanDoesNotInventAThresholdForIncompleteRule() {
+        TimeoutDevice device = staleDevice();
+        jdbc.update("UPDATE alarm_rule SET offline_threshold_seconds=NULL WHERE alarm_code='PILE_OFFLINE'");
+
+        assertThat(scheduler.scanOffline()).isZero();
+        assertThat(alarmMapper.findActiveByKey(device.pileId(), null, "PILE_OFFLINE")).isNull();
+        assertThat(jdbc.queryForObject("SELECT status FROM charging_pile WHERE id=?", String.class,
+                device.pileId())).isEqualTo("IDLE");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM pile_status_history WHERE pile_id=?", Long.class,
+                device.pileId())).isZero();
+    }
+
+    private TimeoutDevice staleDevice() {
+        String code = "QA-C-OFFLINE-" + UUID.randomUUID();
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
+        jdbc.update("""
+                INSERT INTO charging_pile (
+                    pile_code,station_id,model,rated_power_kw,gun_capacity,communication_protocol,
+                    warranty_expires_on,status,last_heartbeat_at,monitoring_started_at,enabled
+                ) VALUES (?,1,'QA-C-OFFLINE',120,1,'OCPP','2030-01-01','IDLE',?,?,1)
+                """, code, now.minusMinutes(10), now.minusMinutes(30));
+        long pileId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        jdbc.update("""
+                INSERT INTO charging_gun (
+                    gun_code,pile_id,gun_no,gun_type,interface_standard,max_power_kw,status,enabled
+                ) VALUES (?, ?, 1, 'DC_FAST', 'GB/T 20234', 60, 'IDLE', 1)
+                """, code + "-G", pileId);
+        long gunId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        return new TimeoutDevice(pileId, gunId);
+    }
+
+    private void assertOffline(TimeoutDevice device, long historyCount) {
+        assertThat(jdbc.queryForObject("SELECT status FROM charging_pile WHERE id=?", String.class,
+                device.pileId())).isEqualTo("OFFLINE");
+        assertThat(jdbc.queryForObject("SELECT status FROM charging_gun WHERE id=?", String.class,
+                device.gunId())).isEqualTo("OFFLINE");
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM pile_status_history
+                WHERE pile_id=? AND new_status='OFFLINE' AND source_module='MONITORING'
+                """, Long.class, device.pileId())).isEqualTo(historyCount);
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM gun_status_history
+                WHERE gun_id=? AND new_status='OFFLINE' AND source_module='MONITORING'
+                """, Long.class, device.gunId())).isEqualTo(historyCount);
+    }
+
+    private record TimeoutDevice(long pileId, long gunId) {}
 
     @Test
     void freshHeartbeatIsNotTreatedAsOffline() {

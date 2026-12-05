@@ -50,16 +50,21 @@ def test_direct_report(ops, admin, path):
     owner.post("/auth/login", credentials)
     check(not owner.get("/orders")["items"], "报障测试使用无订单的新车主")
     stations = owner.get("/stations?pageSize=100")["items"]
-    local_station = next(station for station in stations if station["operatorId"] == "1")
-    other_station = next(station for station in stations if station["operatorId"] != "1")
+    def select_gun(in_scope):
+        for station in stations:
+            if (station["operatorId"] == "1") != in_scope:
+                continue
+            guns = owner.get(f"/stations/{station['id']}/guns")["items"]
+            if guns:
+                return guns[0]
+        raise AssertionError("缺少用于验证运营商范围的公开充电枪")
 
-    def report(station):
-        gun = owner.get(f"/stations/{station['id']}/guns")["items"][0]
-        request_id = owner.post(path, {"kind": "FAULT", "gunId": gun["id"], "description": "无法开始充电"})
-        return gun, request_id
+    def report(gun):
+        return owner.post(path, {"kind": "FAULT", "gunId": gun["id"], "description": "无法开始充电"})
 
-    gun, local_request = report(local_station)
-    _, other_request = report(other_station)
+    gun = select_gun(in_scope=True)
+    local_request = report(gun)
+    other_request = report(select_gun(in_scope=False))
     local_rows = ops.get(path + "?staff=true")
     check(any(r["id"] == local_request and r["gunId"] == gun["id"] and r["orderId"] is None for r in local_rows),
           "本运营商收到无订单的充电枪报障")

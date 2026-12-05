@@ -4,9 +4,8 @@ import AppIcon from '../../components/AppIcon.vue'
 import BaseDrawer from '../../components/BaseDrawer.vue'
 import PagerBar from '../../components/PagerBar.vue'
 import StateBlock from '../../components/StateBlock.vue'
-import { getChangeRequest, getChangeRequests, reviewChangeRequest } from '../../api/assets.js'
+import { getChangeRequest, getChangeRequests, reviewChangeRequest } from '../../api/assetData.js'
 import { actor } from '../../session.js'
-import { pageData, payload } from '../../utils/api.js'
 import { errorMessage, errorTitle, fieldError } from '../../utils/apiError.js'
 import { dateTime } from '../../utils/format.js'
 import { showToast } from '../../composables/useToast.js'
@@ -43,24 +42,34 @@ const detailError = ref('')
 const reviewComment = ref('')
 const reviewError = ref('')
 const reviewing = ref(false)
+let listRequest = 0
 
 const isOwn = computed(() =>
   String(detail.value?.applicantAccountId ?? '') === String(actor.value?.accountId ?? ''))
-const canReview = computed(() => detail.value?.status === 'PENDING' && !isOwn.value)
+const canReview = computed(() => actor.value?.permissions?.includes('assets:review')
+  && detail.value?.status === 'PENDING' && !isOwn.value)
 
-function load() {
+async function load() {
+  const request = ++listRequest
   loading.value = true
   error.value = null
   const params = { page: page.value, pageSize }
   if (status.value) params.status = status.value
-  getChangeRequests(params)
-    .then((response) => {
-      const data = pageData(response)
-      rows.value = data.items
-      total.value = Number(data.total)
-    })
-    .catch((caught) => { error.value = caught })
-    .finally(() => { loading.value = false })
+  try {
+    const data = await getChangeRequests(params)
+    if (request !== listRequest) return
+    rows.value = data.items
+    total.value = Number(data.total)
+    const lastPage = Math.max(1, Math.ceil(total.value / pageSize))
+    if (page.value > lastPage) {
+      page.value = lastPage
+      await load()
+    }
+  } catch (caught) {
+    if (request === listRequest) error.value = caught
+  } finally {
+    if (request === listRequest) loading.value = false
+  }
 }
 
 function changeStatus(value) {
@@ -83,7 +92,7 @@ async function openDetail(row) {
   reviewError.value = ''
   detailLoading.value = true
   try {
-    detail.value = payload(await getChangeRequest(row.id))
+    detail.value = await getChangeRequest(row.id)
   } catch (caught) {
     detailError.value = errorMessage(caught)
   } finally {
@@ -92,7 +101,7 @@ async function openDetail(row) {
 }
 
 async function review(decision) {
-  if (reviewing.value || !detail.value) return
+  if (reviewing.value || !canReview.value) return
   reviewError.value = ''
   const comment = reviewComment.value.trim()
   if (decision === 'REJECT' && !comment) {
