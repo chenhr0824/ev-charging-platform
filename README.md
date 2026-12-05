@@ -134,6 +134,8 @@ On the first start of a fresh demo database, `scripts/start_local.py` loads the 
 
 ### 手动分步启动（Windows CMD）
 
+A 模块演示库可先用 [Windows A 启动检查](docs/assets/windows-acceptance.md) 核对数据库对象，再以 demo profile 启动。
+
 在仓库根目录打开两个终端。运行 `java -version`、`mvn -v`、`node -v`，确认 Maven 使用 JDK 17、Node 为 24。骨架固定 Spring Boot 3.5.16、MyBatis Starter 3.0.5；前端用 `package-lock.json` 锁定版本。
 
 1. **初始化本地数据库。** 启动本机 MySQL 8.0.44，用有建库权限的账号登录。在仓库根目录运行 `mysql -u root -p`，进入 MySQL 提示符后执行 `SOURCE database/init.sql`。脚本已整合 A–E 的 46 张基础表、跨模块外键和快照保护触发器，首次在空库执行，不是可反复运行的增量迁移脚本。随后按 [统一测试数据说明](docs/shared/统一测试数据说明.md) 导入 `database/seed/unified.sql` 并执行 `database/seed/verify_unified.sql`。为应用准备一个能访问该库的本地账号。

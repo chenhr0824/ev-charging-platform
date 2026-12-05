@@ -35,6 +35,23 @@ public class AssetErrorHandler {
     ResponseEntity<?> concurrency(Exception error) {
         return response(409, "VERSION_CONFLICT", "数据正在被其他操作修改，请刷新后重试");
     }
+    @ExceptionHandler(org.springframework.jdbc.BadSqlGrammarException.class)
+    ResponseEntity<?> invalidSchema(org.springframework.jdbc.BadSqlGrammarException error) {
+        var cause = error.getSQLException();
+        if (cause != null && cause.getMessage() != null) {
+            String message = cause.getMessage().toLowerCase(java.util.Locale.ROOT);
+            boolean missingAssetTable = cause.getErrorCode() == 1146
+                    && (message.contains("asset_change_applied_snapshot") || message.contains("asset_event_receipt"));
+            boolean missingAssetColumn = cause.getErrorCode() == 1054 && message.contains("event_occurred_at");
+            boolean missingGunIndex = cause.getErrorCode() == 1176 && message.contains("idx_gun_pile_id");
+            if (missingAssetTable || missingAssetColumn || missingGunIndex) {
+                LOG.error("A-module database migration is missing", error);
+                return response(503, "ASSETS_SCHEMA_NOT_READY", "A 模块数据库尚未完成升级，请先运行 A 数据库检查");
+            }
+        }
+        return unexpected(error);
+    }
+
     @ExceptionHandler(Exception.class)
     ResponseEntity<?> unexpected(Exception error) {
         LOG.error("Asset request failed", error);

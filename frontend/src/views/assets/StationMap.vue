@@ -16,6 +16,7 @@ const message = ref('')
 const guns = ref([])
 const gunStatus = ref('')
 const failedTiles = ref(new Set())
+const tileAttempts = ref(new Map())
 const camera = ref(null)
 const overview = computed(() => stationOverview(stations.value, bounds.value.width, bounds.value.height, camera.value))
 const tileError = computed(() => overview.value.tiles.some(t => failedTiles.value.has(t.url)))
@@ -112,6 +113,14 @@ function centerSelected() {
   moveCamera(x, y, overview.value.camera.scale)
 }
 
+function retryTiles() {
+  for (const tile of overview.value.tiles) {
+    if (failedTiles.value.delete(tile.url)) {
+      tileAttempts.value.set(tile.url, (tileAttempts.value.get(tile.url) ?? 0) + 1)
+    }
+  }
+}
+
 function failed(event, url) {
   event.target.style.visibility = 'hidden'
   failedTiles.value.add(url)
@@ -130,7 +139,7 @@ function failed(event, url) {
     <section ref="plot" class="plot" aria-label="全部电站地图"
       @wheel.prevent="zoom(2 ** (-Math.sign($event.deltaY) / 2), $event)"
       @pointerdown="beginDrag" @pointermove="pan" @pointerup="endDrag" @pointercancel="endDrag" @lostpointercapture="endDrag">
-      <img v-for="t in overview.tiles" :key="t.key" class="tile" alt="" :src="t.url"
+      <img v-for="t in overview.tiles" :key="t.key + ':' + (tileAttempts.get(t.url) ?? 0)" class="tile" alt="" :src="t.url"
         :style="{left:t.left+'px',top:t.top+'px',width:t.size+'px',height:t.size+'px'}"
         @error="failed($event,t.url)" @load="$event.target.style.visibility='visible'; failedTiles.delete(t.url)">
       <button v-for="m in overview.markers" :key="m.station.id" class="marker"
@@ -144,6 +153,7 @@ function failed(event, url) {
         <button type="button" aria-label="放大" @click="zoom(2)">＋</button>
         <button type="button" aria-label="缩小" @click="zoom(0.5)">−</button>
         <button type="button" @click="camera=null">显示全部</button>
+        <button v-if="tileError" type="button" @click="retryTiles">重试底图</button>
       </div>
       <a class="credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
     </section>
