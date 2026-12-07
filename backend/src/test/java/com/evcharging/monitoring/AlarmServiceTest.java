@@ -18,7 +18,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 告警查询与确认。统一数据中 11-20 为 OPEN，1-10 为 CLOSED。 */
+/** 告警查询与确认。统一数据中 11-20 为 PROCESSING，1-10 为 CLOSED。 */
 @SpringBootTest
 @EnabledIfSystemProperty(named = "monitoring.mysql.tests", matches = "true")
 @Transactional
@@ -45,7 +45,7 @@ class AlarmServiceTest {
     @Test
     void acknowledgeMovesOpenAlarmToAcknowledged() {
         jdbc.update("UPDATE device_alarm SET status='OPEN', acknowledged_at=NULL WHERE id=?", 11);
-        DeviceAlarm updated = alarmService.acknowledge(11L, 41L, "测试确认");
+        DeviceAlarm updated = alarmService.acknowledge(11L, 44L, "测试确认");
         assertThat(updated.getStatus()).isEqualTo("ACKNOWLEDGED");
         assertThat(updated.getAcknowledgedAt()).isNotNull();
     }
@@ -53,15 +53,15 @@ class AlarmServiceTest {
     @Test
     void acknowledgeTwiceIsRejected() {
         jdbc.update("UPDATE device_alarm SET status='OPEN', acknowledged_at=NULL WHERE id=?", 12);
-        alarmService.acknowledge(12L, 41L, "第一次");
-        assertThatThrownBy(() -> alarmService.acknowledge(12L, 41L, "第二次"))
+        alarmService.acknowledge(12L, 44L, "第一次");
+        assertThatThrownBy(() -> alarmService.acknowledge(12L, 44L, "第二次"))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("STATE_CONFLICT");
     }
 
     @Test
     void acknowledgeClosedAlarmIsRejected() {
-        assertThatThrownBy(() -> alarmService.acknowledge(1L, 41L, null))
+        assertThatThrownBy(() -> alarmService.acknowledge(1L, 44L, null))
                 .isInstanceOf(MonitoringException.class)
                 .extracting("code").isEqualTo("STATE_CONFLICT");
     }

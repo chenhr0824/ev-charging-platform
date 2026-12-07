@@ -152,7 +152,7 @@ class MonitoringApiTest {
     void createWorkOrderReturns409WhenActiveOrderExists() throws Exception {
         mvc.perform(post("/api/alarms/11/work-orders")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"assigneeAccountId\":41}"))
+                        .content("{\"assigneeAccountId\":44}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ACTIVE_WORK_ORDER_EXISTS"));
     }
@@ -212,8 +212,8 @@ class MonitoringApiTest {
     void readingsAcceptGunFilterAndIsoTime() throws Exception {
         mvc.perform(get("/api/monitor-readings")
                         .param("pileId", "1")
-                        .param("from", "2026-12-01T00:00:00+08:00")
-                        .param("to", "2026-12-05T00:00:00+08:00"))
+                        .param("from", "2026-11-01T00:00:00+08:00")
+                        .param("to", "2026-11-05T00:00:00+08:00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.total").isString());
     }
@@ -240,7 +240,7 @@ class MonitoringApiTest {
     void summaryReturnsSixCounters() throws Exception {
         mvc.perform(get("/api/monitoring/summary")
                         .param("from", "2026-11-01T00:00:00+08:00")
-                        .param("to", "2026-12-31T00:00:00+08:00"))
+                        .param("to", "2026-12-01T00:00:00+08:00"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.alarmCount").value("20"))
                 .andExpect(jsonPath("$.data.openAlarmCount").value("10"))

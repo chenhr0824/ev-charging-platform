@@ -21,7 +21,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * 工单动作。统一数据：工单 11-20 为 ASSIGNED，受派人 44，对应告警 11-20 为 OPEN。
+ * 工单动作。统一数据：工单 11-20 为 ASSIGNED，受派人 44，对应告警 11-20 为 PROCESSING。
  * 所有动作只允许受派人（或已配置的 ADMIN）执行。
  */
 @SpringBootTest
@@ -178,6 +178,7 @@ class WorkOrderServiceTest {
 
     @Test
     void assignRequiresOpsOrAdminDispatcher() {
+        // assign(alarmId, assigneeAccountId, actorAccountId)
         // 先取消现有工单，释放活动唯一键，让告警 19 可以再次派单
         workOrderService.cancel(19L, 44L, "释放用于派单测试");
 

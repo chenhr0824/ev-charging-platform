@@ -61,7 +61,7 @@ async function load() {
       pageSize: pageSize.value
     })
     rows.value = data.data.items
-    total.value = Number(data.data.total)
+    total.value = Number(data.data.total) || 0
     message.value = ''
   } catch (error) {
     tip(error.response?.data?.message || '查询失败', 'error')
