@@ -112,11 +112,9 @@ public class WorkOrderService {
                 PageResult.offset(p, size), size), total, p, size);
     }
 
-    /** 派单下拉可选账号：优先返回已配置的运维角色账号，旧库未装角色表时回落到后台员工账号。 */
+    /** 派单下拉与派单校验使用同一角色集合；配置缺失时返回空列表而非放行。 */
     public List<java.util.Map<String, Object>> assignees() {
-        return anyRoleConfigured(ASSIGNEE_ROLES)
-                ? workOrderMapper.findAssignees(ASSIGNEE_ROLES)
-                : workOrderMapper.findActiveStaff();
+        return workOrderMapper.findAssignees(ASSIGNEE_ROLES);
     }
 
     public PageResult<WorkOrderEvent> events(Long workOrderId, int page, int pageSize) {
@@ -307,12 +305,6 @@ public class WorkOrderService {
         }
         if (workOrderMapper.countActiveAccount(assigneeAccountId) == 0) {
             throw MonitoringException.invalid("受派人账号不存在或已停用：" + assigneeAccountId);
-        }
-        if (!anyRoleConfigured(ASSIGNEE_ROLES)) {
-            if (workOrderMapper.countActiveStaff(assigneeAccountId) == 0) {
-                throw MonitoringException.forbidden("受派人必须是启用中的后台员工账号");
-            }
-            return;
         }
         if (!hasAnyRole(assigneeAccountId, ASSIGNEE_ROLES)) {
             throw MonitoringException.forbidden("受派人必须拥有 OPS、OPS_ENGINEER 或 OPS_SUPERVISOR 角色");

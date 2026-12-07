@@ -238,9 +238,14 @@ class MonitoringApiTest {
 
     @Test
     void summaryReturnsSixCounters() throws Exception {
+        // 其他用例把活动记录前移到当前时间；统计窗口必须同时覆盖原样例和本次时间线。
+        var from = jdbc.queryForObject("SELECT MIN(t) FROM (SELECT occurred_at t FROM device_alarm UNION ALL SELECT assigned_at FROM maintenance_work_order) times",
+                java.time.LocalDateTime.class).minusSeconds(1).atOffset(java.time.ZoneOffset.UTC).toString();
+        var to = jdbc.queryForObject("SELECT MAX(t) FROM (SELECT occurred_at t FROM device_alarm UNION ALL SELECT assigned_at FROM maintenance_work_order) times",
+                java.time.LocalDateTime.class).plusSeconds(1).atOffset(java.time.ZoneOffset.UTC).toString();
         mvc.perform(get("/api/monitoring/summary")
-                        .param("from", "2026-11-01T00:00:00+08:00")
-                        .param("to", "2026-12-01T00:00:00+08:00"))
+                        .param("from", from)
+                        .param("to", to))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.alarmCount").value("20"))
                 .andExpect(jsonPath("$.data.openAlarmCount").value("10"))
