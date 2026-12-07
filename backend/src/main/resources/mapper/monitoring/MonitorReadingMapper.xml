@@ -99,4 +99,12 @@
             <if test="to != null">AND r.collected_at &lt; #{to}</if>
         </where>
     </select>
+    <!-- 枪级检查本枪及桩级采集；桩级检查整桩，任何再次异常都不视为正常。 -->
+    <select id="findObservationSamples" resultType="com.evcharging.monitoring.entity.MonitorReading">
+        SELECT * FROM monitor_reading
+         WHERE pile_id = #{pileId}
+           <if test="gunId != null">AND (gun_id = #{gunId} OR gun_id IS NULL)</if>
+           AND collected_at &gt;= #{from} AND collected_at &lt;= #{to}
+         ORDER BY collected_at, id
+    </select>
 </mapper>

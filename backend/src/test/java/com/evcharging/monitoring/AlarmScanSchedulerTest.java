@@ -4,9 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.AlarmScanScheduler;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -162,6 +160,14 @@ class AlarmScanSchedulerTest {
                 TimeSupport.toDatabase(Instant.now()).minusHours(3), TimeSupport.toDatabase(Instant.now()).minusHours(2),
                 TimeSupport.toDatabase(Instant.now()).minusHours(2), TimeSupport.toDatabase(Instant.now()).minusMinutes(30));
 
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
+        jdbc.update("UPDATE charging_pile SET last_heartbeat_at=? WHERE id=12", now);
+        for (int i = 30; i >= 0; i--) {
+            jdbc.update("INSERT INTO monitor_reading(pile_id,gun_id,collected_at,power_kw) VALUES(12,12,?,1)", now.minusMinutes(i));
+        }
+        // 观察候选必须仍有已复核的有效工单，取消派单后不能靠旧计时自动恢复。
+        jdbc.update("UPDATE maintenance_work_order SET status='VERIFIED', accepted_at=?, arrived_at=?, repaired_at=?, verified_at=? WHERE id=12",
+                now.minusHours(1), now.minusMinutes(50), now.minusMinutes(40), now.minusMinutes(30));
         int recovered = scheduler.scanRecovery();
         assertThat(recovered).isGreaterThanOrEqualTo(1);
 

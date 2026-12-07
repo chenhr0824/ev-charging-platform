@@ -30,19 +30,21 @@ public class MonitorReadingService {
     private final PileHeartbeatMapper pileMapper;
     private final AlarmService alarmService;
     private final com.evcharging.assets.service.facade.AssetFacade assetFacade;
+    private final MonitoringDeviceService devices;
 
     public MonitorReadingService(MonitorReadingMapper readingMapper,
                                  AlarmRuleMapper ruleMapper,
                                  DeviceAlarmMapper alarmMapper,
                                  PileHeartbeatMapper pileMapper,
                                  AlarmService alarmService,
-                                 com.evcharging.assets.service.facade.AssetFacade assetFacade) {
+                                 com.evcharging.assets.service.facade.AssetFacade assetFacade, MonitoringDeviceService devices) {
         this.readingMapper = readingMapper;
         this.ruleMapper = ruleMapper;
         this.alarmMapper = alarmMapper;
         this.pileMapper = pileMapper;
         this.alarmService = alarmService;
         this.assetFacade = assetFacade;
+        this.devices = devices;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -58,6 +60,8 @@ public class MonitorReadingService {
         if (pile == null) {
             throw MonitoringException.notFound("充电桩不存在：" + request.pileId());
         }
+        devices.lock(request.pileId(), request.gunId());
+        pile = pileMapper.findById(request.pileId());
         if (request.gunId() != null) {
             verifyGunBelongsToPile(request.pileId(), request.gunId());
         }
@@ -91,7 +95,7 @@ public class MonitorReadingService {
             if (existing != null && sameSample(existing, reading)) {
                 return existing;
             }
-            throw MonitoringException.stateConflict("READING_CONFLICT",
+            throw MonitoringException.stateConflict("IDEMPOTENCY_CONFLICT",
                     "相同采集时刻已存在内容不同的记录：桩 " + reading.getPileId()
                             + " 于 " + reading.getCollectedAt());
         }
@@ -141,32 +145,7 @@ public class MonitorReadingService {
 
         // 规范 5 节：非 PILE_OFFLINE 的故障在活动生命周期阻断对应设备
         if (!"PILE_OFFLINE".equals(rule.getAlarmCode())) {
-            refreshDevice(pile.getPileId(), gunId, actor, "MONITORING-ALARM-" + alarm.getId());
-        }
-    }
-
-    /**
-     * 判重按数值比较，不能直接用 BigDecimal.equals —— 它比较 scale，
-     * 请求传 400 与库里读回的 400.00 会被判成不同内容，幂等失效。
-     */
-    /** 数值范围与表上的 CHECK 保持一致，提前返回 400 而不是让数据库报 409。 */
-    /** 调 A 重算设备可用性，使活动故障立即体现为 FAULT。 */
-    private void refreshDevice(Long pileId, Long gunId,
-                               com.evcharging.membership.dto.CurrentActor actor, String sourceEventId) {
-        if (actor == null) {
-            return;
-        }
-        com.evcharging.assets.security.AssetActor assetActor =
-                new com.evcharging.assets.security.AssetActor(
-                        actor.accountId(),
-                        new java.util.HashSet<>(actor.roles()),
-                        new java.util.HashSet<>(actor.permissions()),
-                        actor.allOperators(),
-                        new java.util.HashSet<>(actor.operatorIds()));
-        if (gunId != null) {
-            assetFacade.refreshAvailability(gunId, "MONITORING", sourceEventId, assetActor);
-        } else {
-            assetFacade.refreshPile(pileId, "MONITORING", sourceEventId, assetActor);
+            devices.refresh(alarm, actor, "MONITORING-ALARM-" + alarm.getId());
         }
     }
 
@@ -186,12 +165,13 @@ public class MonitorReadingService {
         if (value == null) {
             return;
         }
-        double v = value.doubleValue();
-        if (v < min || v > max) {
+        if (value.compareTo(java.math.BigDecimal.valueOf(min)) < 0
+                || value.compareTo(java.math.BigDecimal.valueOf(max)) > 0) {
             throw MonitoringException.invalid(field + " 超出允许范围 " + min + " ~ " + max);
         }
     }
 
+    /** BigDecimal 按数值判重，400 与 400.00 是同一采集值。 */
     private boolean sameSample(MonitorReading a, MonitorReading b) {
         return sameDecimal(a.getOutputVoltageV(), b.getOutputVoltageV())
                 && sameDecimal(a.getOutputCurrentA(), b.getOutputCurrentA())

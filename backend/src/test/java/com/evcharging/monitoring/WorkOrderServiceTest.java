@@ -5,15 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.dto.PageResult;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.DeviceAlarm;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.entity.MaintenanceWorkOrder;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.MonitoringException;
-import com.evcharging.common.TimeSupport;
 import com.evcharging.monitoring.service.WorkOrderService;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -210,5 +205,35 @@ class WorkOrderServiceTest {
         PageResult<MaintenanceWorkOrder> page = workOrderService.page(null, null, "ASSIGNED", null, 1, 50);
         assertThat(page.items()).isNotEmpty();
         assertThat(page.items()).allMatch(w -> "ASSIGNED".equals(w.getStatus()));
+    }
+    @Test
+    void normalObservationClosesBothRecordsAndWritesOneEvent() {
+        Long id = 17L;
+        workOrderService.accept(id, 44L, "接单");
+        workOrderService.arrive(id, 44L, "到场");
+        workOrderService.repair(id, 44L, "修复探头", null);
+        workOrderService.verify(id, 44L, "复核");
+        LocalDateTime now = TimeSupport.toDatabase(Instant.now());
+        jdbc.update("UPDATE device_alarm SET recovery_check_started_at=? WHERE id=?", now.minusMinutes(6), id);
+        jdbc.update("UPDATE charging_pile SET last_heartbeat_at=? WHERE id=?", now, id);
+        for (int minute = 6; minute >= 0; minute--) {
+            jdbc.update("INSERT INTO monitor_reading(pile_id,gun_id,collected_at,power_kw) VALUES(?,?,?,1)",
+                    id, id, now.minusMinutes(minute));
+        }
+        assertThat(workOrderService.close(id, ACTOR, "观察合格").getStatus()).isEqualTo("CLOSED");
+        assertThat(alarmMapper.findById(id).getStatus()).isEqualTo("CLOSED");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM work_order_event WHERE work_order_id=? AND event_type='CLOSED'", Long.class, id)).isEqualTo(1L);
+    }
+
+    @Test
+    void verifiedOrderCanRestartObservationAfterAnotherFault() {
+        Long id = 18L;
+        workOrderService.accept(id, 44L, null);
+        workOrderService.arrive(id, 44L, null);
+        workOrderService.repair(id, 44L, "修复", null);
+        workOrderService.verify(id, 44L, null);
+        jdbc.update("UPDATE device_alarm SET recovery_check_started_at=NULL WHERE id=?", id);
+        assertThat(workOrderService.verify(id, 44L, "再次修复复核").getStatus()).isEqualTo("VERIFIED");
+        assertThat(alarmMapper.findById(id).getRecoveryCheckStartedAt()).isNotNull();
     }
 }

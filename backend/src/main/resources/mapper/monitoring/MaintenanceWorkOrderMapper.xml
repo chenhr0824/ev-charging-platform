@@ -78,13 +78,14 @@
         SELECT COUNT(*)
           FROM sys_user_role ur
           JOIN sys_role r ON r.id = ur.role_id
+          JOIN sys_account a ON a.id=ur.account_id AND a.status='ACTIVE'
          WHERE ur.account_id = #{accountId}
            AND r.role_code = #{roleCode}
            AND r.status = 'ACTIVE'
     </select>
 
     <select id="countActiveAccount" resultType="int">
-        SELECT COUNT(*) FROM sys_account WHERE id = #{accountId} AND status = 'ACTIVE'
+        SELECT COUNT(*) FROM sys_account WHERE id = #{accountId} AND status = 'ACTIVE' AND account_type = 'STAFF'
     </select>
 
     <select id="existsRoleCode" resultType="int">

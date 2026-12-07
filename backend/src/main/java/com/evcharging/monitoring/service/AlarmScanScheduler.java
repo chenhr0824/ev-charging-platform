@@ -34,15 +34,19 @@ public class AlarmScanScheduler {
     private final AlarmRuleMapper ruleMapper;
     private final PileHeartbeatMapper pileMapper;
     private final AlarmService alarmService;
+    private final MonitoringDeviceService devices;
+    private final RecoveryCheckService recovery;
 
     public AlarmScanScheduler(DeviceAlarmMapper alarmMapper,
                               AlarmRuleMapper ruleMapper,
                               PileHeartbeatMapper pileMapper,
-                              AlarmService alarmService) {
+                              AlarmService alarmService, MonitoringDeviceService devices, RecoveryCheckService recovery) {
         this.alarmMapper = alarmMapper;
         this.ruleMapper = ruleMapper;
         this.pileMapper = pileMapper;
         this.alarmService = alarmService;
+        this.devices = devices;
+        this.recovery = recovery;
     }
 
     @Scheduled(fixedDelayString = "${monitoring.scan.overdue-interval-ms:30000}")
@@ -79,8 +83,10 @@ public class AlarmScanScheduler {
 
         for (PileHeartbeat candidate : pileMapper.findMonitorable()) {
             // 锁设备后重读，避免刚写入的新心跳被判成离线
+            devices.lock(candidate.getPileId(), null);
             PileHeartbeat pile = pileMapper.findForUpdate(candidate.getPileId());
-            if (pile == null) {
+            if (pile == null || !Boolean.TRUE.equals(pile.getEnabled())
+                    || pile.getRetiredAt() != null || pile.getMonitoringStartedAt() == null) {
                 continue;
             }
             LocalDateTime baseline = later(pile.getLastHeartbeatAt(), pile.getMonitoringStartedAt());
@@ -107,6 +113,7 @@ public class AlarmScanScheduler {
             alarmMapper.insert(alarm);
             alarmService.writeEvent(alarm.getId(), "CREATED", null,
                     "桩 " + pile.getPileId() + " 超过 " + threshold + " 秒未上报心跳");
+            devices.refresh(alarm, null, "MONITORING-OFFLINE-" + alarm.getId());
             created++;
         }
         if (created > 0) {
@@ -120,10 +127,14 @@ public class AlarmScanScheduler {
     public int scanRecovery() {
         LocalDateTime now = TimeSupport.toDatabase(Instant.now());
         int recovered = 0;
-        for (DeviceAlarm alarm : alarmMapper.findRecoveryDue(now)) {
+        for (DeviceAlarm candidate : alarmMapper.findRecoveryDue(now)) {
+            devices.lock(candidate.getPileId(), candidate.getGunId());
+            DeviceAlarm alarm = alarmMapper.findById(candidate.getId());
+            if (alarm == null || !"PROCESSING".equals(alarm.getStatus()) || !recovery.isHealthy(alarm, now)) continue;
             if (alarmMapper.markRecovered(alarm.getId(), alarm.getRecoveryCheckStartedAt(), now) > 0) {
                 alarmService.writeEvent(alarm.getId(), "RECOVERED", null,
                         "连续正常观察满 " + alarm.getRecoveryCheckMinutes() + " 分钟，告警恢复");
+                devices.refresh(alarm, null, "MONITORING-RECOVER-" + alarm.getId());
                 recovered++;
             }
         }

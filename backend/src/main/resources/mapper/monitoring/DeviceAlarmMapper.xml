@@ -139,6 +139,7 @@
     <select id="findRecoveryDue" resultType="com.evcharging.monitoring.entity.DeviceAlarm">
         SELECT * FROM device_alarm
          WHERE status = 'PROCESSING'
+           AND EXISTS (SELECT 1 FROM maintenance_work_order w WHERE w.alarm_id=device_alarm.id AND w.status='VERIFIED')
            AND recovery_check_started_at IS NOT NULL
            AND DATE_ADD(recovery_check_started_at, INTERVAL recovery_check_minutes MINUTE) &lt;= #{now}
          ORDER BY recovery_check_started_at

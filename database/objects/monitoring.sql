@@ -14,27 +14,13 @@
 -- 说明：
 -- 1. 所有视图只引用本模块六张表，不 JOIN A/D 的表，因此在 A/D 的 schema
 --    尚未就位时也能独立创建和执行。
--- 2. 触发器只建在 maintenance_work_order 上，写入 work_order_event（不同表），
---    规避 MySQL「触发器不得改写本表」的限制（ERROR 1442）。
---    告警侧的事件由存储过程与业务服务层写入，避免与触发器重复记录。
--- 3. sp_assign_work_order 在 D 的 sys_user_role / sys_role 不存在时跳过角色
---    校验（通过 information_schema 探测），保证独立测试库也能执行。
+-- 2. 触发器只检查 maintenance_work_order 的状态跳转，不自动写事件；
+--    业务服务和独立演示过程各自追加操作事件，避免重复记录。
+-- 3. 独立 SQL 演示与 HTTP 均依赖统一账号权限表，不允许缺配置时跳过授权。
 -- =====================================================================
 
--- =====================================================================
--- 与 Service 层的分工（重要）
---
--- trg_work_order_status_event 会在 maintenance_work_order.status 变化时
--- 自动向 work_order_event 写审计行。而 WorkOrderService 的六个动作
--- （accept/arrive/repair/verify/close/cancel）也会写同一条事件。
--- 两者同时启用会重复记录。
---
--- 本模块实际运行以 Service 层写入为准（内容带操作人与说明），
--- 触发器作为数据库对象能力演示保留，供答辩与 SQL 课程材料使用。
--- 在已有 Service 的环境里请勿安装此触发器：改用
---   mysql -u root -p -D ev_charging -e "DROP TRIGGER IF EXISTS trg_work_order_status_event"
--- 或在导入本脚本前注释掉触发器段。
--- =====================================================================
+-- 应用写业务事件，触发器只校验状态跳转，因此可与 Service 同时安装。
+-- 存储过程供独立 SQL 演示使用；HTTP 流程调用 Java Service，不嵌套过程事务。
 -- ---------------------------------------------------------------------
 -- 一、视图（5 个）
 -- ---------------------------------------------------------------------
@@ -135,7 +121,7 @@ LEFT JOIN maintenance_work_order w ON w.alarm_id = a.id
 GROUP BY a.id, a.alarm_code, a.alarm_level, a.status;
 
 -- ---------------------------------------------------------------------
--- 二、存储过程（2 个）
+-- 二、存储过程（3 个）
 -- ---------------------------------------------------------------------
 
 DROP PROCEDURE IF EXISTS sp_acknowledge_alarm;
@@ -200,7 +186,6 @@ BEGIN
   DECLARE v_alarm_status   VARCHAR(20) DEFAULT NULL;
   DECLARE v_active_count   INT DEFAULT 0;
   DECLARE v_role_ok        INT DEFAULT 0;
-  DECLARE v_has_role_table INT DEFAULT 0;
 
   DECLARE EXIT HANDLER FOR SQLEXCEPTION
   BEGIN
@@ -234,23 +219,19 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '该告警已存在活动工单，不能重复派单';
   END IF;
 
-  -- D 模块就绪性探测：无角色表时跳过校验，便于独立测试库执行
-  SELECT COUNT(*) INTO v_has_role_table
-    FROM information_schema.tables
-   WHERE table_schema = DATABASE()
-     AND table_name   = 'sys_user_role';
-
-  IF v_has_role_table > 0 THEN
-    SELECT COUNT(*) INTO v_role_ok
-      FROM sys_user_role ur
-      JOIN sys_role r ON r.id = ur.role_id
-     WHERE ur.account_id = p_assignee_account_id
-       AND r.role_code   = 'OPS_ENGINEER'
-       AND r.status      = 'ACTIVE';
-
-    IF v_role_ok = 0 THEN
-      SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '受派人员不具备 OPS_ENGINEER 角色或角色已停用';
-    END IF;
+  -- 统一库已经具备 D 的账号权限表，缺失配置时不能降级放行。
+  SELECT COUNT(*) INTO v_role_ok FROM sys_user_role ur
+    JOIN sys_role r ON r.id=ur.role_id AND r.status='ACTIVE'
+    JOIN sys_account a ON a.id=ur.account_id AND a.status='ACTIVE'
+    WHERE ur.account_id=p_operator_account_id
+      AND r.role_code IN ('OPS','OPS_ENGINEER','ADMIN','PLATFORM_ADMIN');
+  IF v_role_ok=0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='派单人需要有效的 OPS 或 ADMIN 角色';
+  END IF;
+  SELECT COUNT(*) INTO v_role_ok FROM sys_account
+    WHERE id=p_assignee_account_id AND status='ACTIVE' AND account_type='STAFF';
+  IF v_role_ok=0 THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='受派人必须是有效后台账号';
   END IF;
 
   INSERT INTO maintenance_work_order
@@ -312,6 +293,10 @@ BEGIN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '只有 PROCESSING 状态的告警可以开始恢复观察';
   END IF;
 
+  IF NOT EXISTS (SELECT 1 FROM maintenance_work_order WHERE alarm_id=p_alarm_id AND status='VERIFIED') THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='工单尚未复核，不能开始观察';
+  END IF;
+
   UPDATE device_alarm
      SET recovery_check_started_at = UTC_TIMESTAMP(3)
    WHERE id = p_alarm_id;
@@ -330,36 +315,24 @@ DELIMITER ;
 -- ---------------------------------------------------------------------
 
 DROP TRIGGER IF EXISTS trg_work_order_status_event;
-
+DROP TRIGGER IF EXISTS trg_work_order_transition_guard;
 DELIMITER $$
-
--- 工单状态变化后自动追加 work_order_event。
--- 触发器写的是另一张表，不违反 MySQL「不得改写本表」的限制。
-CREATE TRIGGER trg_work_order_status_event
-AFTER UPDATE ON maintenance_work_order
+-- 数据库兜底：禁止跳步；事件由应用写入，保留真实操作人和说明。
+CREATE TRIGGER trg_work_order_transition_guard
+BEFORE UPDATE ON maintenance_work_order
 FOR EACH ROW
 BEGIN
-  IF NEW.status <> OLD.status THEN
-    INSERT INTO work_order_event
-      (work_order_id, event_type, from_status, to_status, actor_account_id, event_at, content)
-    VALUES
-      (NEW.id,
-       CASE NEW.status
-         WHEN 'ACCEPTED' THEN 'ACCEPTED'
-         WHEN 'ARRIVED'  THEN 'ARRIVED'
-         WHEN 'REPAIRED' THEN 'REPAIRED'
-         WHEN 'VERIFIED' THEN 'VERIFIED'
-         WHEN 'CLOSED'   THEN 'CLOSED'
-         ELSE 'REMARK'
-       END,
-       OLD.status,
-       NEW.status,
-       NULL,
-       UTC_TIMESTAMP(3),
-       '状态变更由数据库触发器记录');
+  IF NEW.status <> OLD.status AND NOT (
+       (OLD.status = 'ASSIGNED' AND NEW.status = 'ACCEPTED')
+    OR (OLD.status = 'ACCEPTED' AND NEW.status = 'ARRIVED')
+    OR (OLD.status = 'ARRIVED' AND NEW.status = 'REPAIRED')
+    OR (OLD.status = 'REPAIRED' AND NEW.status = 'VERIFIED')
+    OR (OLD.status = 'VERIFIED' AND NEW.status = 'CLOSED')
+    OR (OLD.status IN ('ASSIGNED','ACCEPTED','ARRIVED','REPAIRED','VERIFIED') AND NEW.status = 'CANCELLED')
+  ) THEN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '工单状态不能跳步或修改终态';
   END IF;
 END$$
-
 DELIMITER ;
 
 -- =====================================================================
@@ -367,5 +340,5 @@ DELIMITER ;
 --   视图   v_active_alarm_detail / v_alarm_sla_overdue / v_work_order_timeline
 --          v_pile_latest_reading / v_alarm_work_order_summary
 --   过程   sp_acknowledge_alarm / sp_assign_work_order / sp_start_recovery_check
---   触发器 trg_work_order_status_event
+--   触发器 trg_work_order_transition_guard
 -- =====================================================================

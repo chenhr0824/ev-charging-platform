@@ -151,7 +151,7 @@ class MonitorReadingServiceTest {
                 new BigDecimal("20.00"), new BigDecimal("36.00"), 0, null);
         assertThatThrownBy(() -> readingService.ingest(different, ACTOR))
                 .isInstanceOf(MonitoringException.class)
-                .extracting("code").isEqualTo("READING_CONFLICT");
+                .extracting("code").isEqualTo("IDEMPOTENCY_CONFLICT");
     }
 
     @Test

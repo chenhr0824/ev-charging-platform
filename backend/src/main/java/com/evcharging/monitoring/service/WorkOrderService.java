@@ -8,7 +8,6 @@ import com.evcharging.monitoring.entity.WorkOrderEvent;
 import com.evcharging.monitoring.mapper.DeviceAlarmMapper;
 import com.evcharging.monitoring.mapper.MaintenanceWorkOrderMapper;
 import com.evcharging.monitoring.mapper.WorkOrderEventMapper;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -35,18 +34,20 @@ public class WorkOrderService {
     private final DeviceAlarmMapper alarmMapper;
     private final WorkOrderEventMapper workOrderEventMapper;
     private final AlarmService alarmService;
-    private final com.evcharging.assets.service.facade.AssetFacade assetFacade;
+    private final MonitoringDeviceService devices;
+    private final RecoveryCheckService recovery;
 
     public WorkOrderService(MaintenanceWorkOrderMapper workOrderMapper,
                             DeviceAlarmMapper alarmMapper,
                             WorkOrderEventMapper workOrderEventMapper,
                             AlarmService alarmService,
-                            com.evcharging.assets.service.facade.AssetFacade assetFacade) {
+                            MonitoringDeviceService devices, RecoveryCheckService recovery) {
         this.workOrderMapper = workOrderMapper;
         this.alarmMapper = alarmMapper;
         this.workOrderEventMapper = workOrderEventMapper;
         this.alarmService = alarmService;
-        this.assetFacade = assetFacade;
+        this.devices = devices;
+        this.recovery = recovery;
     }
 
     /** 派单：告警可从 OPEN/ACKNOWLEDGED 进入 PROCESSING，同一告警只允许一张活动工单。 */
@@ -56,6 +57,8 @@ public class WorkOrderService {
         if (alarm == null) {
             throw MonitoringException.notFound("告警不存在：" + alarmId);
         }
+        devices.lock(alarm.getPileId(), alarm.getGunId());
+        alarm = alarmMapper.findById(alarmId);
         if ("RECOVERED".equals(alarm.getStatus()) || "CLOSED".equals(alarm.getStatus())) {
             throw MonitoringException.stateConflict("已恢复或已关闭的告警不能派单，当前状态：" + alarm.getStatus());
         }
@@ -141,8 +144,13 @@ public class WorkOrderService {
     /** 复核通过：REPAIRED → VERIFIED，同时给告警记录恢复观察起点。 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public MaintenanceWorkOrder verify(Long workOrderId, Long actorAccountId, String comment) {
-        MaintenanceWorkOrder order = transit(workOrderId, actorAccountId, "REPAIRED", "VERIFIED",
-                comment, null, null);
+        MaintenanceWorkOrder order = lockedOrder(workOrderId);
+        assertActor(order, actorAccountId);
+        if (!"VERIFIED".equals(order.getStatus())) {
+            order = transit(workOrderId, actorAccountId, "REPAIRED", "VERIFIED", comment, null, null);
+        }
+        // 观察中再次故障会清除起点；允许已复核工单再次复核，重新开始观察。
+
         DeviceAlarm alarm = alarmMapper.findById(order.getAlarmId());
         if (alarm != null && "PROCESSING".equals(alarm.getStatus())) {
             alarmMapper.startRecoveryCheck(alarm.getId(), TimeSupport.toDatabase(Instant.now()));
@@ -160,7 +168,7 @@ public class WorkOrderService {
     public MaintenanceWorkOrder close(Long workOrderId, com.evcharging.membership.dto.CurrentActor actor,
                                       String comment) {
         Long actorAccountId = actor.accountId();
-        MaintenanceWorkOrder order = detail(workOrderId);
+        MaintenanceWorkOrder order = lockedOrder(workOrderId);
         assertActor(order, actorAccountId);
         if (!"VERIFIED".equals(order.getStatus())) {
             throw MonitoringException.stateConflict(
@@ -168,14 +176,9 @@ public class WorkOrderService {
         }
         DeviceAlarm alarm = alarmMapper.findById(order.getAlarmId());
         if (alarm != null) {
-            if (alarm.getRecoveryCheckStartedAt() == null) {
-                throw MonitoringException.stateConflict("告警尚未开始恢复观察，不能关闭");
-            }
-            long elapsed = Duration.between(alarm.getRecoveryCheckStartedAt(), TimeSupport.toDatabase(Instant.now())).toMinutes();
-            int required = alarm.getRecoveryCheckMinutes() == null ? 0 : alarm.getRecoveryCheckMinutes();
-            if (elapsed < required) {
-                throw MonitoringException.stateConflict(
-                        "恢复观察未满 " + required + " 分钟（已观察 " + elapsed + " 分钟）");
+            if (!"RECOVERED".equals(alarm.getStatus())
+                    && !recovery.isHealthy(alarm, TimeSupport.toDatabase(Instant.now()))) {
+                throw MonitoringException.stateConflict("恢复观察未合格：需满足观察时长、在线心跳和连续正常采集");
             }
         }
 
@@ -199,7 +202,7 @@ public class WorkOrderService {
             alarmService.writeEvent(alarm.getId(), "CLOSED", actorAccountId,
                     comment == null || comment.isBlank() ? "维修复核完成，告警关闭" : comment);
             // 规范 5 节：关闭后经 A 重算可用性；仍有活动订单则由 A 恢复 OCCUPIED
-            refreshDevice(alarm, actor, "MONITORING-CLOSE-" + alarm.getId());
+            devices.refresh(alarm, actor, "MONITORING-CLOSE-" + alarm.getId());
         }
         return workOrderMapper.findById(workOrderId);
     }
@@ -207,7 +210,7 @@ public class WorkOrderService {
     /** 取消：未关闭工单可取消，不动告警。事件类型用 REMARK，记录 toStatus=CANCELLED。 */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public MaintenanceWorkOrder cancel(Long workOrderId, Long actorAccountId, String reason) {
-        MaintenanceWorkOrder order = detail(workOrderId);
+        MaintenanceWorkOrder order = lockedOrder(workOrderId);
         assertActor(order, actorAccountId);
         if ("CLOSED".equals(order.getStatus()) || "CANCELLED".equals(order.getStatus())) {
             throw MonitoringException.stateConflict("已关闭或已取消的工单不能取消");
@@ -226,7 +229,7 @@ public class WorkOrderService {
     private MaintenanceWorkOrder transit(Long workOrderId, Long actorAccountId,
                                          String expectStatus, String targetStatus,
                                          String comment, String repairResult, String replacedParts) {
-        MaintenanceWorkOrder order = detail(workOrderId);
+        MaintenanceWorkOrder order = lockedOrder(workOrderId);
         assertActor(order, actorAccountId);
         if (!expectStatus.equals(order.getStatus())) {
             throw MonitoringException.stateConflict(
@@ -246,21 +249,13 @@ public class WorkOrderService {
         return workOrderMapper.findById(workOrderId);
     }
 
-    /** 调 A 重算设备可用性。桩级告警用 refreshPile，枪级用 refreshAvailability。 */
-    private void refreshDevice(DeviceAlarm alarm, com.evcharging.membership.dto.CurrentActor actor,
-                               String sourceEventId) {
-        com.evcharging.assets.security.AssetActor assetActor =
-                new com.evcharging.assets.security.AssetActor(
-                        actor.accountId(),
-                        new java.util.HashSet<>(actor.roles()),
-                        new java.util.HashSet<>(actor.permissions()),
-                        actor.allOperators(),
-                        new java.util.HashSet<>(actor.operatorIds()));
-        if (alarm.getGunId() != null) {
-            assetFacade.refreshAvailability(alarm.getGunId(), "MONITORING", sourceEventId, assetActor);
-        } else {
-            assetFacade.refreshPile(alarm.getPileId(), "MONITORING", sourceEventId, assetActor);
-        }
+    /** 读取仅用于定位；拿到设备锁后重新读取，保证后续状态检查是最新的。 */
+    private MaintenanceWorkOrder lockedOrder(Long id) {
+        MaintenanceWorkOrder order = detail(id);
+        DeviceAlarm alarm = alarmMapper.findById(order.getAlarmId());
+        if (alarm == null) throw MonitoringException.notFound("关联告警不存在");
+        devices.lock(alarm.getPileId(), alarm.getGunId());
+        return detail(id);
     }
 
     private void assertActor(MaintenanceWorkOrder order, Long actorAccountId) {
@@ -277,18 +272,10 @@ public class WorkOrderService {
         throw MonitoringException.forbidden("只有受派人或管理员可以执行该维修动作");
     }
 
-    /** 角色码是否已在 sys_role 中配置；未配置说明 D 尚未落地该角色，校验降级跳过。 */
-    private boolean roleConfigured(String roleCode) {
-        return workOrderMapper.existsRoleCode(roleCode) > 0;
-    }
-
-    /** 规范 5 节：OPS 可派单；ADMIN 亦可。角色未配置时降级跳过。 */
+    /** 派单必须有有效 OPS/ADMIN 角色；配置缺失时也不能放行。 */
     private void verifyDispatcher(Long actorAccountId) {
         if (actorAccountId == null) {
             throw MonitoringException.forbidden("缺少操作人身份");
-        }
-        if (!anyRoleConfigured(DISPATCH_ROLES) && !anyRoleConfigured(ADMIN_ROLES)) {
-            return;
         }
         if (!hasAnyRole(actorAccountId, DISPATCH_ROLES) && !hasAnyRole(actorAccountId, ADMIN_ROLES)) {
             throw MonitoringException.forbidden("派单需要 OPS 或 ADMIN 角色");
@@ -297,16 +284,7 @@ public class WorkOrderService {
 
     private boolean hasAnyRole(Long accountId, java.util.List<String> roleCodes) {
         for (String code : roleCodes) {
-            if (roleConfigured(code) && workOrderMapper.countAccountRole(accountId, code) > 0) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean anyRoleConfigured(java.util.List<String> roleCodes) {
-        for (String code : roleCodes) {
-            if (roleConfigured(code)) {
+            if (workOrderMapper.countAccountRole(accountId, code) > 0) {
                 return true;
             }
         }

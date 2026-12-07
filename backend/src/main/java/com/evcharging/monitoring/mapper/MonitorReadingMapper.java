@@ -40,4 +40,8 @@ public interface MonitorReadingMapper {
     long countInRange(@Param("stationId") Long stationId,
                       @Param("from") LocalDateTime from,
                       @Param("to") LocalDateTime to);
+    /** 观察窗口内的设备采集，按时间递增，供恢复校验逐条检查间隔。 */
+    List<MonitorReading> findObservationSamples(@Param("pileId") Long pileId,
+            @Param("gunId") Long gunId, @Param("from") LocalDateTime from,
+            @Param("to") LocalDateTime to);
 }

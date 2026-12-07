@@ -169,6 +169,13 @@ def start():
         sql("GRANT SELECT,INSERT,UPDATE,DELETE,EXECUTE ON ev_charging.* TO 'ev_app'@'localhost'")
         ready.touch()
 
+    # C 的新触发器只校验状态，不重复插入 Service 已写的事件；已有演示库也需升级。
+    guard_marker = STATE / "monitoring-transition-guard-v1.ready"
+    if not guard_marker.exists():
+        run(cli + ["ev_charging"], input=(ROOT / "database/migrations/20261207_monitoring_guard.sql").read_bytes(),
+            env=db_env, stdout=subprocess.DEVNULL)
+        guard_marker.touch()
+
     partition_marker = STATE / "monitor-partitions-v2.ready"
     if not partition_marker.exists():
         for script in ("database/migrations/20261121_monitor_partitions.sql", "database/seed/upgrade_demo.sql"):
