@@ -3,6 +3,7 @@ package com.evcharging.membership.service;
 import com.evcharging.common.BusinessException;
 import com.evcharging.common.PageResult;
 import com.evcharging.membership.dto.CurrentActor;
+import com.evcharging.membership.dto.FleetBill;
 import com.evcharging.membership.dto.FleetUsage;
 import com.evcharging.membership.dto.FleetView;
 import com.evcharging.membership.dto.MemberProfile;
@@ -63,6 +64,15 @@ public class FleetService {
                 remaining(fleet.creditLimit(), usage.consumed()), items);
     }
 
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public FleetBill bill(CurrentActor actor, Long fleetId, YearMonth period, int page, int pageSize, long offset) {
+        scopedFleet(actor, fleetId, false);
+        var month = period.atDay(1);
+        var totals = mapper.billTotals(fleetId, month);
+        var orders = mapper.billedOrders(fleetId, month, offset, pageSize);
+        return new FleetBill(period.toString(), totals, new PageResult<>(orders, totals.orderCount(), page, pageSize));
+    }
+
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public FleetView setFleetLimit(CurrentActor actor, Long fleetId, BigDecimal limit) {
         var fleet = scopedFleet(actor, fleetId, true);
@@ -82,18 +92,37 @@ public class FleetService {
         if (member == null || !fleetId.equals(member.fleetId())) {
             throw BusinessException.notFound("车队成员不存在");
         }
-        scopedFleet(actor, fleetId, true);
         if (limit != null && limit.signum() < 0) {
             throw BusinessException.invalid("memberMonthlyLimit 必须是非负金额或 null");
         }
-        ensureLimit(limit, mapper.usage(userId, null, currentMonth()).consumed());
+        validateMemberLimit(actor, fleetId, userId, limit);
         mapper.setMemberLimit(userId, limit, nowUtc());
         return profile(mapper.profile(userId));
     }
 
+    void validateMemberLimit(CurrentActor actor, Long fleetId, Long userId, BigDecimal limit) {
+        var fleet = scopedFleet(actor, fleetId, true);
+        if (!"ACTIVE".equals(fleet.status())) {
+            throw BusinessException.conflict("STATE_CONFLICT", "车队已停用");
+        }
+        ensureLimit(limit, mapper.usage(userId, fleetId, currentMonth()).consumed());
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
-    public StartEligibility validateStart(CurrentActor actor, Long vehicleId, LocalDate periodStart) {
-        identity.requirePermission(actor, "orders:self", null);
+    public void lockForStop(Long userId, Long fleetId) {
+        if (userId == null) {
+            throw BusinessException.invalid("订单缺少会员信息");
+        }
+        if (mapper.lockMember(userId) == null) {
+            throw BusinessException.notFound("会员不存在");
+        }
+        if (fleetId != null && mapper.fleet(fleetId, true) == null) {
+            throw BusinessException.notFound("车队不存在");
+        }
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public StartEligibility validateStart(CurrentActor actor, Long vehicleId, LocalDate periodStart) {        identity.requirePermission(actor, "orders:self", null);
         if (actor.memberUserId() == null) {
             throw new AccessDeniedException("Member identity required");
         }
@@ -119,7 +148,7 @@ public class FleetService {
         }
         BigDecimal reserved = null;
         if (member.memberMonthlyLimit() != null) {
-            reserved = remaining(member.memberMonthlyLimit(), mapper.usage(member.id(), null, periodStart).consumed());
+            reserved = remaining(member.memberMonthlyLimit(), mapper.usage(member.id(), member.fleetId(), periodStart).consumed());
         }
         if (fleet != null) {
             var fleetRemaining = remaining(fleet.creditLimit(), mapper.usage(null, fleet.id(), periodStart).consumed());

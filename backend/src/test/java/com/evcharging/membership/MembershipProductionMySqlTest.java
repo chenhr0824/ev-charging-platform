@@ -45,7 +45,9 @@ class MembershipProductionMySqlTest {
         assertEquals(expectedDir.replace('/', '\\').replaceAll("\\\\+$", "").toLowerCase(),
                 jdbc.queryForObject("SELECT @@datadir", String.class).replace('/', '\\').replaceAll("\\\\+$", "").toLowerCase());
         assertEquals(expectedUuid, jdbc.queryForObject("SELECT @@server_uuid", String.class));
-        assertTrue(jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0].equals("8.0.44"));
+        String version = jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0];
+        assertTrue(version.startsWith("8.0.") || version.startsWith("8.4."),
+                "需要 MySQL 8.0.x 或 8.4.x，实际版本为 " + version);
         assertEquals("ev_charging", jdbc.queryForObject("SELECT DATABASE()", String.class));
 
         var initial = mvc.perform(get("/api/auth/csrf")).andExpect(status().isOk()).andReturn();

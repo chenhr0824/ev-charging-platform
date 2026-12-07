@@ -13,6 +13,8 @@ public interface ProfileVehicleMapper {
 
     ProfileRow findProfile(@Param("userId") Long userId, @Param("accountId") Long accountId);
 
+    boolean phoneInUse(@Param("hash") String hash, @Param("accountId") Long accountId);
+
     int updatePhone(@Param("accountId") Long accountId, @Param("cipher") byte[] cipher,
                     @Param("mask") String mask, @Param("hash") String hash);
 

@@ -107,6 +107,17 @@ class StationIntegrationTest {
         }
     }
 
+    @Test void assetPagesSupportDirectEntryWhileTheApiRequiresLogin() throws Exception {
+        for (String path : List.of("/assets", "/assets/change-requests", "/assets/operators",
+                "/assets/stations", "/assets/piles", "/assets/guns", "/assets/status", "/assets/history",
+                "/assets/acceptances", "/assets/requests", "/assets/reviews", "/stations/map")) {
+            var response = mvc.perform(get(path)).andReturn().getResponse();
+            assertEquals(200, response.getStatus(), path);
+            assertEquals("/index.html", response.getForwardedUrl(), path);
+        }
+        assertEquals(401, mvc.perform(get("/api/asset-change-requests")).andReturn().getResponse().getStatus());
+    }
+
     @Test void authorizationAndPublicVisibility() throws Exception {
         assertEquals(401,mvc.perform(get("/api/stations")).andReturn().getResponse().getStatus());
         call(get("/api/stations"),actor(41,Set.of("OPS"),Set.of(),true,Set.of()),403);

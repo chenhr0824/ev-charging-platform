@@ -1,5 +1,6 @@
 """Exercise owner, fleet and staff workflows through the demo API."""
-from test_local_chain import Session, check, state
+from uuid import uuid4
+from test_local_chain import Session, check, demo_phone, state
 
 def main():
     if not (state / "schema-v1.ready").exists():
@@ -9,6 +10,7 @@ def main():
     ops = Session("demo_staff_03")
     admin = Session("demo_staff_04")
     path = "/service-requests"
+    test_direct_report(ops, admin, path)
     report = owner.post(path, {"kind":"FAULT","orderId":1,"description":"充电枪屏幕无法点亮"})
     check(any(str(r["id"])==str(report) for r in ops.get(path+"?staff=true")), "本运营商收到车主报障")
     ops.post(f"{path}/{report}/decision", {"status":"RESOLVED","reply":"屏幕连接线已更换"})
@@ -39,6 +41,44 @@ def main():
         check(exc.args[1]==404,"不能评价其他车主订单")
     else:
         raise AssertionError("越权评价成功")
+
+
+def test_direct_report(ops, admin, path):
+    owner = Session()
+    credentials = {"username": "report_" + uuid4().hex[:12], "password": uuid4().hex}
+    owner.post("/auth/register", {**credentials, "phone": demo_phone()})
+    owner.post("/auth/login", credentials)
+    check(not owner.get("/orders")["items"], "报障测试使用无订单的新车主")
+    stations = owner.get("/stations?pageSize=100")["items"]
+    def select_gun(in_scope):
+        for station in stations:
+            if (station["operatorId"] == "1") != in_scope:
+                continue
+            guns = owner.get(f"/stations/{station['id']}/guns")["items"]
+            if guns:
+                return guns[0]
+        raise AssertionError("缺少用于验证运营商范围的公开充电枪")
+
+    def report(gun):
+        return owner.post(path, {"kind": "FAULT", "gunId": gun["id"], "description": "无法开始充电"})
+
+    gun = select_gun(in_scope=True)
+    local_request = report(gun)
+    other_request = report(select_gun(in_scope=False))
+    local_rows = ops.get(path + "?staff=true")
+    check(any(r["id"] == local_request and r["gunId"] == gun["id"] and r["orderId"] is None for r in local_rows),
+          "本运营商收到无订单的充电枪报障")
+    check(not any(r["id"] == other_request for r in local_rows), "运维看不到其他运营商的直接报障")
+    try:
+        ops.post(f"{path}/{other_request}/decision", {"status": "RESOLVED", "reply": "范围检查"})
+    except RuntimeError as error:
+        check(error.args[1] == 409, "运维不能处理其他运营商的直接报障")
+    else:
+        raise AssertionError("跨运营商报障意外处理成功")
+    ops.post(f"{path}/{local_request}/decision", {"status": "RESOLVED", "reply": "已重启设备"})
+    admin.post(f"{path}/{other_request}/decision", {"status": "RESOLVED", "reply": "运营商已核查"})
+    check(all(r["status"] == "RESOLVED" and r["reply"] for r in owner.get(path)), "直接报障有可查询的处理结果")
+
 
 if __name__=="__main__":
     main()

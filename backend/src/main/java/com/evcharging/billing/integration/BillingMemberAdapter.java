@@ -40,6 +40,11 @@ public class BillingMemberAdapter implements MemberPort {
     }
 
     @Override
+    public void lockForStop(long userId, Long fleetId) {
+        members.lockForStop(userId, fleetId);
+    }
+
+    @Override
     public CouponResult redeemCoupon(long userId, long orderId, long stationId, Long issueId,
                                      BigDecimal amount, Instant at, CurrentActor actor) {
         var result = members.redeemCoupon(userId, orderId, stationId, issueId, amount, at, identity(actor));

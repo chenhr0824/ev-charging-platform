@@ -28,6 +28,8 @@ import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
@@ -76,7 +78,9 @@ class MembershipMySqlIntegrationTest {
         assertTrue(System.getenv("EV_TEST_MYSQL_URL").startsWith("jdbc:mysql://127.0.0.1:"));
         assertEquals(normalizePath(expectedDir), normalizePath(jdbc.queryForObject("SELECT @@datadir", String.class)));
         assertEquals(expectedUuid, jdbc.queryForObject("SELECT @@server_uuid", String.class));
-        assertTrue(jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0].equals("8.0.44"));
+        String version = jdbc.queryForObject("SELECT @@version", String.class).split("-", 2)[0];
+        assertTrue(version.startsWith("8.0.") || version.startsWith("8.4."),
+                "需要 MySQL 8.0.x 或 8.4.x，实际版本为 " + version);
         assertEquals("ev_charging", jdbc.queryForObject("SELECT DATABASE()", String.class));
         assertEquals("+00:00", jdbc.queryForObject("SELECT @@session.time_zone", String.class));
     }
@@ -113,10 +117,10 @@ class MembershipMySqlIntegrationTest {
                 .contentType("application/json").content(json.writeValueAsString(seededVehicle)))
                 .andExpect(status().isConflict());
 
-        String phone = "+8613800000911";
+        String phone = "13800000911";
         mvc.perform(patch("/api/me/profile").session(owner.session()).header("X-CSRF-TOKEN", owner.token())
-                .contentType("application/json").content(json.writeValueAsString(Map.of("phone", phone))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.phoneMask").value("+86****0911"));
+                .contentType("application/json").content(json.writeValueAsString(Map.of("phone", "+86" + phone))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.phoneMask").value("138****0911"));
         var cipher = jdbc.queryForObject("SELECT phone_cipher FROM sys_account WHERE id=1", byte[].class);
         assertNotNull(cipher);
         assertEquals(phone, sensitive.decrypt(cipher));
@@ -270,19 +274,24 @@ class MembershipMySqlIntegrationTest {
         var fleet = login("demo_fleet_01");
         mvc.perform(get("/api/fleets/1/members").session(fleet.session())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items").isArray());
-        mvc.perform(patch("/api/fleets/1/limits").session(fleet.session()).header("X-CSRF-TOKEN", fleet.token())
-                .contentType("application/json").content("{\"creditLimit\":\"1.00\"}"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("QUOTA_EXCEEDED"));
-        mvc.perform(patch("/api/fleets/1/members/1/limits").session(fleet.session()).header("X-CSRF-TOKEN", fleet.token())
-                .contentType("application/json").content("{\"memberMonthlyLimit\":\"1.00\"}"))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("QUOTA_EXCEEDED"));
         BigDecimal originalFleetLimit = jdbc.queryForObject("SELECT credit_limit FROM fleet WHERE id=1", BigDecimal.class);
         BigDecimal originalMemberLimit = jdbc.queryForObject("SELECT member_monthly_limit FROM member_user WHERE id=1", BigDecimal.class);
         BigDecimal originalOtherLimit = jdbc.queryForObject("SELECT member_monthly_limit FROM member_user WHERE id=2", BigDecimal.class);
         Long originalOtherFleet = jdbc.queryForObject("SELECT fleet_id FROM member_user WHERE id=2", Long.class);
-        LocalDate period = unusedPeriod();
+        long currentMonthOrder = newId(), currentMonthPayment = newId();
         long paid = newId(), payment = newId(), refund = newId(), charging = newId(), first = newId(), second = newId();
         try {
+            LocalDate currentMonth = YearMonth.now(ZoneId.of("Asia/Shanghai")).atDay(1);
+            insertOrder(currentMonthOrder, 1, 1, 9, currentMonth, "PAID", "2.00", null);
+            insertPayment(currentMonthPayment, currentMonthOrder, money("2.00"));
+            mvc.perform(patch("/api/fleets/1/limits").session(fleet.session()).header("X-CSRF-TOKEN", fleet.token())
+                    .contentType("application/json").content("{\"creditLimit\":\"1.00\"}"))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("QUOTA_EXCEEDED"));
+            mvc.perform(patch("/api/fleets/1/members/1/limits").session(fleet.session()).header("X-CSRF-TOKEN", fleet.token())
+                    .contentType("application/json").content("{\"memberMonthlyLimit\":\"1.00\"}"))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("QUOTA_EXCEEDED"));
+
+            LocalDate period = unusedPeriod();
             mvc.perform(patch("/api/fleets/1/limits").session(fleet.session()).header("X-CSRF-TOKEN", fleet.token())
                     .contentType("application/json").content("{\"creditLimit\":\"200.00\"}"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.creditLimit").value("200.00"));
@@ -320,6 +329,8 @@ class MembershipMySqlIntegrationTest {
             assertEquals(0, jdbc.queryForObject("SELECT SUM(quota_reserved_amount) FROM charging_order WHERE id IN (?,?)",
                     BigDecimal.class, first, second).compareTo(money("100.00")));
         } finally {
+            jdbc.update("DELETE FROM payment_record WHERE id=?", currentMonthPayment);
+            jdbc.update("DELETE FROM charging_order WHERE id=?", currentMonthOrder);
             jdbc.update("UPDATE charging_order SET status='CANCELLED',end_time=UTC_TIMESTAMP(3) WHERE id IN (?,?,?) AND status='CHARGING'",
                     charging, first, second);
             jdbc.update("UPDATE member_user SET member_monthly_limit=? WHERE id=1", originalMemberLimit);

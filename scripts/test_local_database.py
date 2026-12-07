@@ -27,10 +27,14 @@ def verify():
         if not re.fullmatch(r"[a-z_]+", name):
             raise ValueError(name)
         counts[name] = int(query("SELECT COUNT(*) FROM " + name))
-    short = {k:v for k,v in counts.items() if v < 20}
+    # Identity review audit events are produced by actual reviews, not by the seed.
+    audit_rows = counts['member_identity_review']
+    sample_counts = {name: count for name, count in counts.items() if name != 'member_identity_review'}
+    short = {name: count for name, count in sample_counts.items() if count < 20}
     if short:
         raise AssertionError(short)
-    print(f"{len(counts)} 张表，最少 {min(counts.values())} 行")
+    print(f"{len(sample_counts)} 张样例数据表，最少 {min(sample_counts.values())} 行")
+    print(f"实名审核审计表已安装，当前 {audit_rows} 行")
     demo_counts = query("""
         SELECT COUNT(g.id) FROM station s LEFT JOIN charging_pile p ON p.station_id=s.id
         LEFT JOIN charging_gun g ON g.pile_id=p.id

@@ -28,6 +28,8 @@ public class WorkOrderService {
      * 两套都认，待组里统一后收敛成一套。
      */
     private static final java.util.List<String> DISPATCH_ROLES = java.util.List.of("OPS", "OPS_ENGINEER");
+    private static final java.util.List<String> ASSIGNEE_ROLES = java.util.List.of(
+            "OPS", "OPS_ENGINEER", "OPS_SUPERVISOR");
     private static final java.util.List<String> ADMIN_ROLES = java.util.List.of("ADMIN", "PLATFORM_ADMIN");
 
     private final MaintenanceWorkOrderMapper workOrderMapper;
@@ -108,6 +110,13 @@ public class WorkOrderService {
         long total = workOrderMapper.count(alarmId, assigneeAccountId, status, operatorIds);
         return PageResult.of(workOrderMapper.findPage(alarmId, assigneeAccountId, status, operatorIds,
                 PageResult.offset(p, size), size), total, p, size);
+    }
+
+    /** 派单下拉可选账号：优先返回已配置的运维角色账号，旧库未装角色表时回落到后台员工账号。 */
+    public List<java.util.Map<String, Object>> assignees() {
+        return anyRoleConfigured(ASSIGNEE_ROLES)
+                ? workOrderMapper.findAssignees(ASSIGNEE_ROLES)
+                : workOrderMapper.findActiveStaff();
     }
 
     public PageResult<WorkOrderEvent> events(Long workOrderId, int page, int pageSize) {
@@ -291,13 +300,22 @@ public class WorkOrderService {
         return false;
     }
 
-    /** 受派人只需是可用的后台账号，不要求特定角色。 */
+    /** 受派人必须是启用账号，且具备运维/维修角色；旧库未装角色表时要求是后台员工。 */
     private void verifyAssigneeExists(Long assigneeAccountId) {
         if (assigneeAccountId == null) {
             throw MonitoringException.invalid("assigneeAccountId 不能为空");
         }
         if (workOrderMapper.countActiveAccount(assigneeAccountId) == 0) {
             throw MonitoringException.invalid("受派人账号不存在或已停用：" + assigneeAccountId);
+        }
+        if (!anyRoleConfigured(ASSIGNEE_ROLES)) {
+            if (workOrderMapper.countActiveStaff(assigneeAccountId) == 0) {
+                throw MonitoringException.forbidden("受派人必须是启用中的后台员工账号");
+            }
+            return;
+        }
+        if (!hasAnyRole(assigneeAccountId, ASSIGNEE_ROLES)) {
+            throw MonitoringException.forbidden("受派人必须拥有 OPS、OPS_ENGINEER 或 OPS_SUPERVISOR 角色");
         }
     }
 

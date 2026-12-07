@@ -6,6 +6,11 @@ const rolePath = (roleId) => '/roles/' + encodeURIComponent(roleId)
 
 export const getProfile = () => http.get('/me/profile')
 export const updateProfile = (changes) => http.patch('/me/profile', changes)
+export const findMembersByUsername = prefix => http.get('/membership/member-search', { params: { prefix } })
+export const findMembersByPhone = (phone) => http.post('/membership/member-search', { phone })
+export const updateMemberLevel = (id, memberLevel) =>
+  http.patch('/membership/members/' + encodeURIComponent(id) + '/level', { memberLevel })
+export const getIdentityReviewHistory = () => http.get('/membership/identity-reviews/history')
 
 export const getVehicles = (params = {}) => http.get('/me/vehicles', { params })
 export const bindVehicle = (vehicle) => http.post('/me/vehicle-bindings', vehicle)
@@ -30,6 +35,8 @@ export const updateFleetLimit = (fleetId, creditLimit) =>
 export const updateFleetMemberLimit = (fleetId, userId, memberMonthlyLimit) =>
   http.patch(fleetPath(fleetId) + '/members/' + encodeURIComponent(userId) + '/limits', { memberMonthlyLimit })
 export const getFleetUsage = (fleetId, period) => http.get(fleetPath(fleetId) + '/usage', { params: { period } })
+export const getFleetBill = (fleetId, params) => http.get(fleetPath(fleetId) + '/bill', { params })
+export const updateFleetContact = (fleetId, phone) => http.patch(fleetPath(fleetId) + '/contact', { phone })
 
 export const getRoles = (params = {}) => http.get('/roles', { params })
 export const getPermissions = (params = {}) => http.get('/permissions', { params })

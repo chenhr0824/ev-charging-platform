@@ -10,7 +10,7 @@ import 'element-plus/es/components/table-column/style/css'
 import 'element-plus/es/components/tag/style/css'
 import {
   acceptWorkOrder, arriveWorkOrder, cancelWorkOrder, closeWorkOrder,
-  createWorkOrder, fetchWorkOrders, fetchWorkOrderEvents, fetchAlarm, repairWorkOrder, verifyWorkOrder
+  createWorkOrder, fetchAssignees, fetchWorkOrders, fetchWorkOrderEvents, fetchAlarm, repairWorkOrder, verifyWorkOrder
 } from '../../api/monitoring.js'
 import { actor } from '../../session.js'
 import { shortDateTime } from '../../utils/format.js'
@@ -42,6 +42,8 @@ async function showFlow(row) {
 }
 
 const assignForm = ref({ alarmId: '', assigneeAccountId: '' })
+const assignees = ref([])
+const assigneesLoading = ref(false)
 // 修复结果与更换部件由维修人员现场填写，不预填任何结论性内容
 const repairForm = ref({ result: '', parts: '' })
 
@@ -89,7 +91,7 @@ async function load() {
       pageSize: pageSize.value
     })
     rows.value = data.data.items
-    total.value = data.data.total
+    total.value = Number(data.data.total)
     message.value = ''
   } catch (error) {
     tip(error.response?.data?.message || '查询失败', 'error')
@@ -104,16 +106,30 @@ async function doAssign() {
     return
   }
   if (!assignForm.value.assigneeAccountId) {
-    tip('请填写受派人账号', 'warning')
+    tip('请选择受派人', 'warning')
     return
   }
   try {
     await createWorkOrder(assignForm.value.alarmId.trim(), assignForm.value.assigneeAccountId.trim())
     tip('派单成功')
     assignForm.value.alarmId = ''
+    assignForm.value.assigneeAccountId = ''
     await load()
   } catch (error) {
     tip(error.response?.data?.message || '派单失败', 'error')
+  }
+}
+
+async function loadAssignees() {
+  assigneesLoading.value = true
+  try {
+    const { data } = await fetchAssignees()
+    assignees.value = data.data
+  } catch (error) {
+    assignees.value = []
+    tip(error.response?.data?.message || '受派人列表加载失败', 'warning')
+  } finally {
+    assigneesLoading.value = false
   }
 }
 
@@ -147,7 +163,10 @@ async function act(row, action) {
   } finally { busy.value = false }
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  if (canManage.value) loadAssignees()
+})
 </script>
 
 <template>
@@ -167,7 +186,12 @@ onMounted(load)
     <section class="toolbar">
       <span class="label">派单：</span>
       <ElInput v-model="assignForm.alarmId" placeholder="告警 ID" style="width: 110px" />
-      <ElInput v-model="assignForm.assigneeAccountId" placeholder="受派人账号" style="width: 130px" />
+      <ElSelect v-model="assignForm.assigneeAccountId" placeholder="选择受派人" :loading="assigneesLoading"
+        style="width: 210px">
+        <ElOption v-for="item in assignees" :key="item.id" :value="String(item.id)"
+          :label="`${item.username}（${item.roles}）`" />
+      </ElSelect>
+      <span v-if="!assigneesLoading && !assignees.length" class="hint">暂无可派单的运维账号</span>
       <ElButton type="primary" @click="doAssign">派单</ElButton>
     </section>
 

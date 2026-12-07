@@ -66,6 +66,26 @@ def wait_ready(check, process, name, timeout=90):
     raise RuntimeError(f"{name} 启动失败，详见 {STATE / (name + '.log')}")
 
 
+def repair_legacy_demo_roles(sql, import_seed):
+    legacy_assignments = sql("""
+        SELECT COUNT(*)
+        FROM ev_charging.sys_account a
+        JOIN ev_charging.sys_user_role ar ON ar.account_id = a.id
+        JOIN ev_charging.sys_role r ON r.id = ar.role_id
+        WHERE a.account_type = 'STAFF'
+          AND (a.id, a.username) IN (
+              (41, 'demo_staff_01'), (42, 'demo_staff_02'),
+              (43, 'demo_staff_03'), (44, 'demo_staff_04')
+          )
+          AND r.role_code IN ('PLATFORM_1', 'PLATFORM_2', 'PLATFORM_3', 'PLATFORM_4')
+    """)
+    if legacy_assignments == "0":
+        return False
+    print("补齐旧演示库的正式角色和权限…", flush=True)
+    import_seed("database/seed/membership_rbac.sql")
+    return True
+
+
 def start():
     os.chdir(ROOT)
     qa = ROOT.parents[1] / "tmp" / "ev-bootstrap-qa"
@@ -140,6 +160,9 @@ def start():
         return subprocess.check_output(cli + ["-e", statement], cwd=ROOT, env=db_env,
                                        stderr=subprocess.PIPE).decode("utf-8").strip()
 
+    def import_seed(path):
+        run(cli + ["ev_charging"], input=(ROOT / path).read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+
     def db_ready():
         try:
             return sql("SELECT 1") == "1"
@@ -176,6 +199,24 @@ def start():
             env=db_env, stdout=subprocess.DEVNULL)
         guard_marker.touch()
 
+    enrollment_columns = sql("""
+        SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='ev_charging'
+        AND ((table_name='member_user' AND column_name='legal_name_cipher')
+          OR (table_name='coupon_activity' AND column_name='campaign_key'))
+    """)
+    if enrollment_columns != "2":
+        script = ROOT / "database/migrations/20261121_membership_enrollment.sql"
+        run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+    review_history_tables = sql("""
+        SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='ev_charging'
+        AND table_name='member_identity_review'
+    """)
+    if review_history_tables != "1":
+        script = ROOT / "database/migrations/20261122_identity_review_audit.sql"
+        run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+    script = ROOT / "database/seed/demo_welcome_coupon.sql"
+    run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+
     partition_marker = STATE / "monitor-partitions-v2.ready"
     if not partition_marker.exists():
         for script in ("database/migrations/20261121_monitor_partitions.sql", "database/seed/upgrade_demo.sql"):
@@ -196,12 +237,17 @@ def start():
         for script in ("database/migrations/20261121_service_request.sql", "database/seed/service_requests.sql"):
             run(cli + ["ev_charging"], input=(ROOT / script).read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
         requests_marker.touch()
+    direct_fault_marker = STATE / "direct-fault-reports.ready"
+    if not direct_fault_marker.exists():
+        script = ROOT / "database/migrations/20261122_direct_fault_reports.sql"
+        run(cli + ["ev_charging"], input=script.read_bytes(), env=db_env, stdout=subprocess.DEVNULL)
+        direct_fault_marker.touch()
     if sql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='ev_charging' AND table_name='charging_order' AND column_name='last_meter_at'") == "0":
         sql("ALTER TABLE ev_charging.charging_order ADD COLUMN last_meter_at DATETIME(3) NULL")
+    repaired_roles = repair_legacy_demo_roles(sql, import_seed)
     accounts_marker = STATE / "five-demo-accounts.ready"
-    if not accounts_marker.exists():
-        run(cli + ["ev_charging"], input=(ROOT / "database/seed/demo_five_accounts.sql").read_bytes(),
-            env=db_env, stdout=subprocess.DEVNULL)
+    if repaired_roles or not accounts_marker.exists():
+        import_seed("database/seed/demo_five_accounts.sql")
         accounts_marker.touch()
     app_secret = STATE / "app-password"
     if not app_secret.is_file():
@@ -238,7 +284,7 @@ def start():
     url = f"http://127.0.0.1:{WEB_PORT}"
     wait_ready(lambda: http_ok(url + "/api/health"), web, "frontend")
     (STATE / "local-ports.json").write_text(json.dumps({"web": WEB_PORT, "api": API_PORT, "db": DB_PORT}), encoding="ascii")
-    print(f"已启动 {url}/login   车主 demo_owner_01 / Demo123!   按 Ctrl+C 停止。", flush=True)
+    print(f"已启动 {url}/login   车主 demo_owner_01，演示登录配置见 README。   按 Ctrl+C 停止。", flush=True)
     if "--no-browser" not in sys.argv:
         import webbrowser
         webbrowser.open(url)

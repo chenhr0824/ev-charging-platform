@@ -10,6 +10,8 @@ public interface AssetPort {
 
     GunContext claimGun(long gunId, String sourceEventId, CurrentActor actor);
 
+    void lockForStop(long gunId);
+
     void refreshAvailability(long gunId, String sourceModule, String sourceEventId, CurrentActor actor);
 
     record GunContext(long gunId, long pileId, long stationId, long operatorId, BigDecimal maxPowerKw) {

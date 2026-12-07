@@ -47,6 +47,10 @@ def check(condition, message):
     print("PASS", message, flush=True)
 
 
+def demo_phone():
+    return "199" + str(uuid4().int % 100_000_000).zfill(8)
+
+
 def main():
     if not (state / "schema-v1.ready").is_file():
         raise RuntimeError("请先启动 start-local.cmd 使用独立演示库。")
@@ -87,7 +91,7 @@ def main():
     # Exercise a newly registered second driver without a sixth preset login.
     second_owner = Session()
     credentials = {"username": "qa_" + key, "password": uuid4().hex}
-    member_id = second_owner.post("/auth/register", credentials)
+    member_id = second_owner.post("/auth/register", {**credentials, "phone": demo_phone()})
     second_owner.post("/auth/login", credentials)
     second_owner.post("/me/identity", {"legalName":"验收车主"})
     admin.post("/membership/identity-reviews/" + str(member_id), {"approved":True,"reference":"QA-"+key})

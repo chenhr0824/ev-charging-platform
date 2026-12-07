@@ -13,6 +13,8 @@ public interface MemberPort {
 
     StartEligibility lockAndValidateStart(CurrentActor actor, long vehicleId, LocalDate periodStart);
 
+    void lockForStop(long userId, Long fleetId);
+
     CouponResult redeemCoupon(long userId, long orderId, long stationId, Long issueId,
                               BigDecimal orderAmount, Instant at, CurrentActor actor);
 

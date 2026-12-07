@@ -3,18 +3,21 @@ import { computed, onMounted, ref } from 'vue'
 import AppIcon from '../../components/AppIcon.vue'
 import StateBlock from '../../components/StateBlock.vue'
 import http from '../../api/http'
-import { getProfile, updateProfile } from '../../api/membership.js'
+import { getProfile, getVehicles, updateProfile } from '../../api/membership.js'
 import { useResource } from '../../composables/useResource.js'
 import { payload } from '../../utils/api.js'
 import { errorMessage, errorTitle, fieldError } from '../../utils/apiError.js'
 import { commonStatuses, memberLevels, realNameStatuses } from '../../utils/labels.js'
 import { dateTime, money } from '../../utils/format.js'
+import { requiredPhoneError } from '../../utils/phone.js'
 import { showToast } from '../../composables/useToast.js'
 
 const { data: profile, loading, error, load } = useResource(() => getProfile().then(payload))
+const { data: vehicles, load: loadVehicles } = useResource(() => getVehicles({ pageSize: 1 }).then(payload))
 const legalName = ref('')
 const feedback = ref('')
 const pendingAction = ref(false)
+const welcomeClaimed = ref(false)
 const phone = ref('')
 const saving = ref(false)
 const formError = ref('')
@@ -31,8 +34,9 @@ async function save() {
   if (saving.value || !profile.value) return
   formError.value = ''
   const value = phone.value.trim()
-  if (!/^1\d{10}$/.test(value)) {
-    formError.value = '请输入有效的 11 位手机号。'
+  const invalid = requiredPhoneError(value)
+  if (invalid) {
+    formError.value = invalid
     return
   }
   saving.value = true
@@ -52,13 +56,17 @@ async function onboarding(path, body) {
   pendingAction.value = true
   try {
     await http.post('/me/' + path, body)
+    if (path === 'welcome-coupon') welcomeClaimed.value = true
     feedback.value = path === 'identity' ? '已提交人工核验' : '新人券已领取，可在我的优惠券查看'
     legalName.value = ''
     await load()
   } catch (e) { feedback.value = errorMessage(e) }
   finally { pendingAction.value = false }
 }
-onMounted(load)
+onMounted(async () => {
+  await load()
+  if (profile.value?.realNameStatus === 'VERIFIED') await loadVehicles()
+})
 </script>
 
 <template>
@@ -68,7 +76,9 @@ onMounted(load)
       <button class="btn" :disabled="pendingAction">提交人工核验</button>
     </form>
     <p v-else-if="profile.realNameStatus === 'PENDING'">已提交，等待工作人员核验。</p>
-    <button v-else class="btn" :disabled="pendingAction" @click="onboarding('welcome-coupon', {})">绑定车辆后领取新人券</button>
+    <RouterLink v-else-if="welcomeClaimed" class="btn" to="/me/coupons">查看我的优惠券</RouterLink>
+    <RouterLink v-else-if="vehicles && Number(vehicles.total) === 0" class="btn" to="/me/vehicles">绑定车辆以领取新人券</RouterLink>
+    <button v-else class="btn" :disabled="pendingAction" @click="onboarding('welcome-coupon', {})">领取新人券</button>
     <p role="status">{{ feedback }}</p>
   </section>
   <div class="page-head">
@@ -125,8 +135,8 @@ onMounted(load)
       <form class="form-grid" @submit.prevent="save">
         <div class="field">
           <label for="profile-phone">新手机号</label>
-          <input id="profile-phone" v-model="phone" class="control mono" inputmode="numeric" maxlength="11"
-            placeholder="请输入 11 位手机号" autocomplete="tel" :disabled="saving" />
+          <input id="profile-phone" v-model="phone" class="control mono" type="tel" maxlength="16"
+            placeholder="请输入手机号" autocomplete="tel" :disabled="saving" />
         </div>
         <p class="form-hint">提交后以 AES-GCM 加密入库、HMAC-SHA-256 检索，页面仅回显脱敏号码。演示环境不校验短信验证码。</p>
         <p v-if="formError" class="form-error" role="alert">{{ formError }}</p>

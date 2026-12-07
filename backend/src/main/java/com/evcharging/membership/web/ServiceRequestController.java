@@ -23,7 +23,7 @@ public class ServiceRequestController {
         this.identity = identity;
         this.db = db;
     }
-    record Input(String kind, Long orderId, Integer rating, String description) {}
+    record Input(String kind, Long orderId, Long gunId, Integer rating, String description) {}
     record Decision(String status, String reply) {}
 
     private String content(String text) {
@@ -37,28 +37,57 @@ public class ServiceRequestController {
         String kind = body.kind();
         if (kind == null || !Set.of("FAULT","REVIEW","CORPORATE","PRICE").contains(kind))
             throw BusinessException.invalid("请选择业务类型");
+        Long orderId = body.orderId();
+        Long gunId = body.gunId();
         Long fleet = null;
+        Long operatorId = null;
         boolean review = kind.equals("REVIEW");
-        if (kind.equals("FAULT") || review) {
+        boolean fault = kind.equals("FAULT");
+        if (gunId != null && (!fault || orderId != null || gunId <= 0)) {
+            throw BusinessException.invalid("直接报障请选择一把充电枪");
+        }
+        if (fault || review) {
             identity.requirePermission(actor,"orders:self",null);
-            var states = db.queryForList("SELECT status FROM charging_order WHERE id=? AND user_id=? FOR UPDATE",
-                    String.class,body.orderId(),actor.memberUserId());
-            if (states.isEmpty()) throw BusinessException.notFound("本人订单不存在");
-            if (review && !states.contains("PAID")) throw BusinessException.conflict("STATE_CONFLICT","请先完成订单支付");
+            if (actor.memberUserId() == null) throw BusinessException.forbidden("请使用车主账号");
+            if (gunId != null) {
+                operatorId = faultOperator(actor, gunId);
+            } else {
+                if (orderId == null || orderId <= 0) throw BusinessException.invalid("请选择关联订单");
+                var states = db.queryForList("SELECT status FROM charging_order WHERE id=? AND user_id=? FOR UPDATE",
+                        String.class, orderId, actor.memberUserId());
+                if (states.isEmpty()) throw BusinessException.notFound("本人订单不存在");
+                if (review && !states.contains("PAID")) {
+                    throw BusinessException.conflict("STATE_CONFLICT", "请先完成订单支付");
+                }
+            }
         } else {
             identity.requirePermission(actor,"fleet:manage",null);
             fleet = actor.fleetId();
-            if (fleet == null || body.orderId()!=null) throw BusinessException.invalid("请使用企业账号提交申请");
+            if (fleet == null || orderId != null) throw BusinessException.invalid("请使用企业账号提交申请");
         }
         if (review && (body.rating()==null || body.rating()<1 || body.rating()>5) || !review && body.rating()!=null)
             throw BusinessException.invalid("评价需填写 1–5 星");
         try {
-            db.update("INSERT INTO service_request(kind,applicant,order_id,fleet_id,rating,description,status) VALUES(?,?,?,?,?,?,?)",
-                    kind,actor.accountId(),body.orderId(),fleet,body.rating(),content(body.description()),review?"PUBLISHED":"PENDING");
+            db.update("""
+                    INSERT INTO service_request(kind,applicant,order_id,gun_id,operator_id_snapshot,fleet_id,
+                        rating,description,status) VALUES(?,?,?,?,?,?,?,?,?)
+                    """, kind, actor.accountId(), orderId, gunId, operatorId, fleet, body.rating(),
+                    content(body.description()), review ? "PUBLISHED" : "PENDING");
         } catch (DuplicateKeyException e) {
             throw BusinessException.conflict("ALREADY_REVIEWED","此订单已评价");
         }
         return new ApiResponse<>("OK","已提交",db.queryForObject("SELECT LAST_INSERT_ID()",Long.class));
+    }
+
+    private Long faultOperator(CurrentActor actor, long gunId) {
+        identity.requirePermission(actor, "assets:read", null);
+        var operators = db.queryForList("""
+                SELECT s.operator_id FROM charging_gun g JOIN charging_pile p ON p.id=g.pile_id
+                JOIN station s ON s.id=p.station_id JOIN `operator` o ON o.id=s.operator_id
+                WHERE g.id=? AND g.retired_at IS NULL AND s.status='OPERATING' AND o.enabled=1
+                """, Long.class, gunId);
+        if (operators.isEmpty()) throw BusinessException.notFound("该充电枪当前无法报障");
+        return operators.get(0);
     }
 
     private String staffScope(CurrentActor actor) {
@@ -68,7 +97,8 @@ public class ServiceRequestController {
         String scope = "1=0";
         if (ops && (actor.allOperators() || !actor.operatorIds().isEmpty())) {
             scope += " OR (r.kind IN ('FAULT','REVIEW')" + (actor.allOperators() ? "" :
-                " AND o.operator_id_snapshot IN (" + String.join(",",actor.operatorIds().stream().map(String::valueOf).toList()) + ")") + ")";
+                " AND COALESCE(r.operator_id_snapshot,o.operator_id_snapshot) IN ("
+                    + String.join(",",actor.operatorIds().stream().map(String::valueOf).toList()) + ")") + ")";
         }
         if (enterprise) scope += " OR r.kind IN ('PRICE','CORPORATE')";
         return "(" + scope + ")";
@@ -80,9 +110,11 @@ public class ServiceRequestController {
         var actor = identity.currentActor();
         String where = staff ? staffScope(actor) : "r.applicant=?";
         String sql = """
-            SELECT r.id,r.kind,r.order_id orderId,r.fleet_id fleetId,r.rating,r.description,r.status,r.reply,
-                   r.created_at createdAt,o.gun_id gunId FROM service_request r
-            LEFT JOIN charging_order o ON o.id=r.order_id WHERE
+            SELECT CAST(r.id AS CHAR) id,r.kind,CAST(r.order_id AS CHAR) orderId,CAST(r.fleet_id AS CHAR) fleetId,
+                   r.rating,r.description,r.status,r.reply,r.created_at createdAt,CAST(g.id AS CHAR) gunId,g.gun_code gunCode
+            FROM service_request r
+            LEFT JOIN charging_order o ON o.id=r.order_id
+            LEFT JOIN charging_gun g ON g.id=COALESCE(r.gun_id,o.gun_id) WHERE
             """ + where + " AND (?=0 OR r.id<?) ORDER BY r.id DESC LIMIT 50";
         return new ApiResponse<>("OK","成功",staff ? db.queryForList(sql,before,before) :
                 db.queryForList(sql,actor.accountId(),before,before));

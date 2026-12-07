@@ -375,7 +375,7 @@ a { color: var(--charge-600); }
 
 .energy { display: flex; flex-direction: column; gap: 16px; }
 .soc { display: flex; align-items: center; gap: 14px; }
-.cell {
+.soc-cell {
   position: relative;
   flex: 1;
   height: 54px;
@@ -386,7 +386,7 @@ a { color: var(--charge-600); }
   gap: 4px;
   background: var(--surface-2);
 }
-.cell::after {
+.soc-cell::after {
   content: "";
   position: absolute;
   right: -9px;
@@ -921,7 +921,7 @@ select.control {
 @media (max-width: 560px) {
   .page-head h1 { font-size: 22px; }
   .soc { flex-direction: column; align-items: stretch; }
-  .soc .cell { flex: none; width: 100%; height: 54px; }
+  .soc .soc-cell { flex: none; width: 100%; height: 54px; }
   .soc-read { text-align: left; display: flex; align-items: baseline; gap: .6rem; }
   .ledger { flex-direction: column; gap: 12px; }
   .ledger div + div { border-left: none; padding-left: 0; border-top: 1px solid var(--rule); padding-top: 12px; }

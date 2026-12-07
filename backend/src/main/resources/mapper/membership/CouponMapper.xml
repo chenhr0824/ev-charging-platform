@@ -5,7 +5,8 @@
         id, activity_name, face_value, threshold_amount, applicable_station_id, target_member_level,
         target_fleet_id, target_user_id, target_rule, valid_from, valid_to, total_quota, issued_count,
         (SELECT COUNT(*) FROM coupon_issue i JOIN coupon_redemption r ON r.issue_id=i.id
-         WHERE i.activity_id=coupon_activity.id) AS redeemed_count, redeem_rule, status, created_by, created_at, updated_at
+         WHERE i.activity_id=coupon_activity.id) AS redeemed_count, redeem_rule, status, created_by, created_at, updated_at,
+        campaign_key
     </sql>
 
     <sql id="issueColumns">
@@ -13,14 +14,21 @@
         valid_to, applicable_station_id_snapshot, target_member_level_snapshot, status, issued_at
     </sql>
 
+    <sql id="couponFilter">
+        user_id = #{userId}
+        <choose>
+            <when test="status == 'UNUSED'">AND status = 'UNUSED' AND valid_to &gt; #{now}</when>
+            <when test="status == 'EXPIRED'">AND (status = 'EXPIRED' OR (status = 'UNUSED' AND valid_to &lt;= #{now}))</when>
+            <when test="status != null">AND status = #{status}</when>
+        </choose>
+    </sql>
+
     <select id="countCoupons" resultType="long">
-        SELECT COUNT(*) FROM coupon_issue WHERE user_id = #{userId}
-        <if test="status != null">AND status = #{status}</if>
+        SELECT COUNT(*) FROM coupon_issue WHERE <include refid="couponFilter"/>
     </select>
 
     <select id="pageCoupons" resultType="com.evcharging.membership.mapper.CouponMapper$IssueRow">
-        SELECT <include refid="issueColumns"/> FROM coupon_issue WHERE user_id = #{userId}
-        <if test="status != null">AND status = #{status}</if>
+        SELECT <include refid="issueColumns"/> FROM coupon_issue WHERE <include refid="couponFilter"/>
         ORDER BY issued_at DESC, id DESC LIMIT #{pageSize} OFFSET #{offset}
     </select>
 
